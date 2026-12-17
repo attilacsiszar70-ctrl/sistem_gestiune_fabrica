@@ -163,7 +163,7 @@ fun GestiuneConsumabileScreen(
 
     // Funcție pentru corectare / reglare directă a stocului faptic
     fun salveazaAjustareStoc() {
-        val stocNou = stocNouCorectatText.toDoubleOrNull()
+        val stocNou = stocNouCorectatText.trim().replace(",", ".").toDoubleOrNull()
         if (consumabilAjustatId.isEmpty() || stocNou == null || stocNou < 0.0) {
             statusMesaj = "Introduceți o cantitate validă (pozitivă sau zero)!"
             return
@@ -176,25 +176,32 @@ fun GestiuneConsumabileScreen(
 
             docRef.set(
                 mapOf(
+                    "numeConsumabil" to consumabilAjustatNume,
+                    "unitate" to umConsumabilAjustat,
                     "stocDisponibil" to stocNou,
                     "ultimulUpdate" to System.currentTimeMillis()
                 ),
                 SetOptions.merge()
             ).addOnSuccessListener {
                 // Înregistrăm ajustarea în istoric pentru trasabilitate
-                val calendar = Calendar.getInstance()
+                val calendar = Calendar.getInstance().apply {
+                    firstDayOfWeek = Calendar.MONDAY
+                    minimalDaysInFirstWeek = 4
+                }
                 val anCurent = calendar.get(Calendar.YEAR)
                 val saptamanaCurenta = calendar.get(Calendar.WEEK_OF_YEAR)
                 val lunaCurenta = calendar.get(Calendar.MONTH) + 1
                 val cheieSapt = String.format(Locale.getDefault(), "%d-S%02d", anCurent, saptamanaCurenta)
                 val cheieLuna = String.format(Locale.getDefault(), "%d-M%02d", anCurent, lunaCurenta)
 
+                val stocNouVal = stocNou
                 val ajustareMap = mapOf(
                     "tipTranzactie" to "ajustare_inventar",
                     "numeConsumabil" to consumabilAjustatNume,
                     "cantitate" to diferenta,
                     "stocVechi" to stocVechi,
-                    "stocNou" to stocNou,
+                    "stocNou" to stocNouVal,
+                    "stocSetatManual" to stocNouVal,
                     "unitate" to umConsumabilAjustat,
                     "operator" to usernameCurent,
                     "observatii" to "Corectare/Reglare stoc recepție de către $usernameCurent",
@@ -207,10 +214,28 @@ fun GestiuneConsumabileScreen(
                 seIncarca = false
                 afiseazaDialogAjustareStoc = false
                 statusMesaj = "Stocul pentru '$consumabilAjustatNume' a fost corectat cu succes la $stocNou $umConsumabilAjustat!"
+            }.addOnFailureListener { e ->
+                seIncarca = false
+                statusMesaj = "Eroare la salvare: ${e.message}"
             }
         }.addOnFailureListener {
-            seIncarca = false
-            statusMesaj = "Eroare la corectarea stocului."
+            // Dacă get eșuează sau documentul nu poate fi citit, încercăm salvare directă prin set
+            docRef.set(
+                mapOf(
+                    "numeConsumabil" to consumabilAjustatNume,
+                    "unitate" to umConsumabilAjustat,
+                    "stocDisponibil" to stocNou,
+                    "ultimulUpdate" to System.currentTimeMillis()
+                ),
+                SetOptions.merge()
+            ).addOnSuccessListener {
+                seIncarca = false
+                afiseazaDialogAjustareStoc = false
+                statusMesaj = "Stocul pentru '$consumabilAjustatNume' a fost salvat la $stocNou $umConsumabilAjustat!"
+            }.addOnFailureListener { e ->
+                seIncarca = false
+                statusMesaj = "Eroare la corectarea stocului: ${e.message}"
+            }
         }
     }
 
@@ -329,27 +354,101 @@ fun GestiuneConsumabileScreen(
         listaRezultate
     }
 
-    // Combinăm istoricul: dacă există consumuri directe în istoric_consumabile le folosim,
-    // plus orice consum retroactiv generat din producția anterioară
+    // Combinăm istoricul:
+    // Dacă în istoric_consumabile există deja înregistrări directe de consum, le prioritizăm pe acelea
+    // și NU mai adăugăm retroactiv pentru a evita dublarea sau cumularea eronată
     val istoricConsumTotal = remember(istoricConsum, consumuriRetroactiveDinProductie) {
-        val doarIesiriDirecte = istoricConsum.filter { it["tipTranzactie"]?.toString() == "consum" || it["tipTranzactie"]?.toString() == "iesire" }
+        val doarIesiriDirecte = istoricConsum.filter {
+            it["tipTranzactie"]?.toString() == "consum" || it["tipTranzactie"]?.toString() == "iesire"
+        }
         if (doarIesiriDirecte.isEmpty()) {
             consumuriRetroactiveDinProductie
         } else {
-            // Unim fără duplicări evidente
-            val setDirecte = doarIesiriDirecte.map { "${it["articolId"]}_${it["timestamp"]}_${it["numeConsumabil"]}" }.toSet()
-            val retroactiveNoi = consumuriRetroactiveDinProductie.filter {
-                val cheie = "${it["articolId"]}_${it["timestamp"]}_${it["numeConsumabil"]}"
-                !setDirecte.contains(cheie)
+            // Verificăm pe fiecare consumabil: dacă un consumabil are deja înregistrări reale în istoric_consumabile,
+            // folosim DOAR înregistrările reale din istoric_consumabile pentru acel consumabil!
+            val consumabileCuIesiriDirecte = doarIesiriDirecte.mapNotNull {
+                it["numeConsumabil"]?.toString()?.trim()?.lowercase()
+            }.toSet()
+
+            val retroactiveDoarPtCeleFaraIstoric = consumuriRetroactiveDinProductie.filter {
+                val numeC = it["numeConsumabil"]?.toString()?.trim()?.lowercase() ?: ""
+                !consumabileCuIesiriDirecte.contains(numeC)
             }
-            doarIesiriDirecte + retroactiveNoi
+            doarIesiriDirecte + retroactiveDoarPtCeleFaraIstoric
         }
     }
 
+    // Extragem toate consumabilele unice definite în Nomenclator BOM
+    val consumabileDinNomenclatorBOM = remember(listaComenzi) {
+        val lista = mutableListOf<Map<String, Any>>()
+        for (cmd in listaComenzi) {
+            val reteta = (cmd["retetaBOM"] as? List<*>) ?: emptyList<Any>()
+            for (nod in reteta) {
+                val p = nod as? Map<*, *> ?: continue
+                val cList = (p["consumabileList"] as? List<*>)?.mapNotNull { it as? Map<String, Any> } ?: emptyList()
+                lista.addAll(cList)
+            }
+        }
+        lista
+    }
+
+    // Lista completă unificată pentru afișarea în Tab-ul STOCURI:
+    // Combină documentele existente în stocuri_consumabile cu consumabilele din BOM și din istoric,
+    // astfel încât TOATE consumabilele din nomenclator să apară AUTOMAT în fereastră!
+    val listaStocuriComplete = remember(listaStocuriConsumabile, consumabileDinNomenclatorBOM, consumuriRetroactiveDinProductie) {
+        val mapFinal = mutableMapOf<String, MutableMap<String, Any>>()
+
+        // 1. Punem mai întâi toate consumabilele găsite în Nomenclator BOM (inițial stoc 0 dacă nu au fost încă recepționate)
+        for (c in consumabileDinNomenclatorBOM) {
+            val nume = c["numeConsumabil"]?.toString()?.trim() ?: continue
+            if (nume.isEmpty()) continue
+            val cheie = nume.lowercase()
+            val idDoc = cheie.replace(" ", "_")
+            if (!mapFinal.containsKey(cheie)) {
+                mapFinal[cheie] = mutableMapOf(
+                    "idDoc" to idDoc,
+                    "numeConsumabil" to nume,
+                    "unitate" to (c["unitate"]?.toString()?.trim()?.ifEmpty { "buc" } ?: "buc"),
+                    "stocDisponibil" to 0.0,
+                    "dinNomenclator" to true
+                )
+            }
+        }
+
+        // 2. Punem consumabilele din producție (dacă sunt)
+        for (c in consumuriRetroactiveDinProductie) {
+            val nume = c["numeConsumabil"]?.toString()?.trim() ?: continue
+            if (nume.isEmpty()) continue
+            val cheie = nume.lowercase()
+            val idDoc = cheie.replace(" ", "_")
+            if (!mapFinal.containsKey(cheie)) {
+                mapFinal[cheie] = mutableMapOf(
+                    "idDoc" to idDoc,
+                    "numeConsumabil" to nume,
+                    "unitate" to (c["unitate"]?.toString()?.trim()?.ifEmpty { "buc" } ?: "buc"),
+                    "stocDisponibil" to 0.0
+                )
+            }
+        }
+
+        // 3. Suprascriem cu datele reale din colecția stocuri_consumabile din Firebase
+        for (stocDoc in listaStocuriConsumabile) {
+            val nume = stocDoc["numeConsumabil"]?.toString()?.trim() ?: ""
+            if (nume.isNotEmpty()) {
+                val cheie = nume.lowercase()
+                val existent = mapFinal[cheie] ?: mutableMapOf()
+                existent.putAll(stocDoc)
+                mapFinal[cheie] = existent
+            }
+        }
+
+        mapFinal.values.toList().sortedBy { it["numeConsumabil"]?.toString()?.lowercase() ?: "" }
+    }
+
     // Calcul date filtrate și grupate
-    val toateConsumabileleUnice = remember(istoricConsumTotal, listaStocuriConsumabile) {
+    val toateConsumabileleUnice = remember(istoricConsumTotal, listaStocuriComplete) {
         val dinIstoric = istoricConsumTotal.mapNotNull { it["numeConsumabil"]?.toString()?.trim() }
-        val dinStoc = listaStocuriConsumabile.mapNotNull { it["numeConsumabil"]?.toString()?.trim() }
+        val dinStoc = listaStocuriComplete.mapNotNull { it["numeConsumabil"]?.toString()?.trim() }
         (dinIstoric + dinStoc).filter { it.isNotEmpty() }.distinct().sorted()
     }
 
@@ -381,6 +480,18 @@ fun GestiuneConsumabileScreen(
     // Funcție pentru sincronizarea și actualizarea automată a stocului retroactiv în Firebase
     fun sincronizeazaStocuriRetroactiv() {
         seIncarca = true
+
+        // Găsim ultima ajustare manuală de inventar pentru fiecare consumabil
+        val ultimeleAjustariManuale = istoricConsum
+            .filter { it["tipTranzactie"]?.toString() == "ajustare_inventar" }
+            .groupBy { it["numeConsumabil"]?.toString()?.trim()?.lowercase() ?: "" }
+            .mapValues { (_, inreg) ->
+                inreg.maxByOrNull { (it["timestamp"] as? Number)?.toLong() ?: 0L }
+            }
+
+        // Intrări standard în depozit (note recepție)
+        val intrariTotale = istoricConsum.filter { it["tipTranzactie"]?.toString() == "intrare" }
+
         // Calculăm consumul total din tot istoricul pentru fiecare consumabil
         val totalConsumPerConsumabil = consumuriRetroactiveDinProductie.groupBy { it["numeConsumabil"]?.toString()?.trim()?.lowercase() ?: "" }
             .mapValues { (_, inreg) ->
@@ -390,28 +501,80 @@ fun GestiuneConsumabileScreen(
                 Triple(nume, cant, um)
             }
 
-        // Verificăm dacă sunt intrări în istoric_consumabile
-        val totalIntrariPerConsumabil = istoricConsum.filter { it["tipTranzactie"]?.toString() == "intrare" }
+        // Intrări per consumabil
+        val totalIntrariPerConsumabil = intrariTotale
             .groupBy { it["numeConsumabil"]?.toString()?.trim()?.lowercase() ?: "" }
             .mapValues { (_, inreg) ->
                 inreg.sumOf { (it["cantitate"] as? Number)?.toDouble() ?: 0.0 }
             }
 
-        totalConsumPerConsumabil.forEach { (cheieDoc, triple) ->
+        // Obținem toate consumabilele (atât cele din producție, cât și cele din Nomenclator BOM sau stocuri existente)
+        val toateNumeleConsumabile = mutableMapOf<String, Pair<String, String>>() // cheie -> Pair(Nume, UM)
+
+        for (c in consumabileDinNomenclatorBOM) {
+            val n = c["numeConsumabil"]?.toString()?.trim() ?: ""
+            if (n.isNotEmpty()) {
+                val um = c["unitate"]?.toString()?.trim()?.ifEmpty { "buc" } ?: "buc"
+                toateNumeleConsumabile[n.lowercase()] = Pair(n, um)
+            }
+        }
+        for (stocDoc in listaStocuriConsumabile) {
+            val n = stocDoc["numeConsumabil"]?.toString()?.trim() ?: ""
+            if (n.isNotEmpty()) {
+                val um = stocDoc["unitate"]?.toString()?.trim()?.ifEmpty { "buc" } ?: "buc"
+                toateNumeleConsumabile[n.lowercase()] = Pair(n, um)
+            }
+        }
+        totalConsumPerConsumabil.forEach { (cheie, triple) ->
+            if (cheie.isNotEmpty()) {
+                toateNumeleConsumabile[cheie] = Pair(triple.first, triple.third)
+            }
+        }
+
+        toateNumeleConsumabile.forEach { (cheieDoc, perecheNumeUM) ->
             if (cheieDoc.isNotEmpty()) {
-                val nume = triple.first
-                val totalConsumat = triple.second
-                val um = triple.third
+                val nume = perecheNumeUM.first
+                val um = perecheNumeUM.second
+                val totalConsumatTotal = totalConsumPerConsumabil[cheieDoc]?.second ?: 0.0
                 val intrari = totalIntrariPerConsumabil[cheieDoc] ?: 0.0
-                val stocRamas = (intrari - totalConsumat).coerceAtLeast(0.0)
                 val idDoc = cheieDoc.replace(" ", "_")
+
+                // Verificăm dacă există o corectare manuală faptică salvată
+                val ultimaAjustare = ultimeleAjustariManuale[cheieDoc]
+                val tsAjustare = (ultimaAjustare?.get("timestamp") as? Number)?.toLong()
+                val stocCorectatManual = (ultimaAjustare?.get("stocNou") as? Number)?.toDouble()
+                    ?: (ultimaAjustare?.get("stocSetatManual") as? Number)?.toDouble()
+
+                val stocRamas = if (stocCorectatManual != null && tsAjustare != null) {
+                    // Dacă a fost corectat stocul manual, recalculăm consumul DOAR pentru producția raportată DUPĂ momentul corectării!
+                    val consumDupaCorectare = consumuriRetroactiveDinProductie
+                        .filter {
+                            val numeC = it["numeConsumabil"]?.toString()?.trim()?.lowercase() ?: ""
+                            val tsP = (it["timestamp"] as? Number)?.toLong() ?: 0L
+                            numeC == cheieDoc && tsP > tsAjustare
+                        }
+                        .sumOf { (it["cantitate"] as? Number)?.toDouble() ?: 0.0 }
+
+                    val intrariDupaCorectare = intrariTotale
+                        .filter {
+                            val numeC = it["numeConsumabil"]?.toString()?.trim()?.lowercase() ?: ""
+                            val tsI = (it["timestamp"] as? Number)?.toLong() ?: 0L
+                            numeC == cheieDoc && tsI > tsAjustare
+                        }
+                        .sumOf { (it["cantitate"] as? Number)?.toDouble() ?: 0.0 }
+
+                    (stocCorectatManual + intrariDupaCorectare - consumDupaCorectare).coerceAtLeast(0.0)
+                } else {
+                    // Dacă nu a fost ajustat manual niciodată, stocul este Intrări - Consum Total
+                    (intrari - totalConsumatTotal).coerceAtLeast(0.0)
+                }
 
                 firestore.collection("stocuri_consumabile").document(idDoc).set(
                     mapOf(
                         "numeConsumabil" to nume,
                         "unitate" to um,
                         "stocDisponibil" to stocRamas,
-                        "totalConsumatRetroactiv" to totalConsumat,
+                        "totalConsumatRetroactiv" to totalConsumatTotal,
                         "totalIntrari" to intrari,
                         "ultimulUpdate" to System.currentTimeMillis()
                     ),
@@ -420,7 +583,7 @@ fun GestiuneConsumabileScreen(
             }
         }
         seIncarca = false
-        statusMesaj = "Sincronizare retroactivă finalizată! Toate consumurile din producție au fost recalculate."
+        statusMesaj = "Sincronizare retroactivă finalizată! Stocurile corectate manual au fost păstrate ca bază."
     }
 
     val context = LocalContext.current
@@ -491,17 +654,17 @@ fun GestiuneConsumabileScreen(
             canvas.drawLine(35f, y, 560f, y, paintLinie)
             y += 16f
 
-            if (listaStocuriConsumabile.isEmpty()) {
+            if (listaStocuriComplete.isEmpty()) {
                 canvas.drawText("Nu există consumabile înregistrate în sistem.", 35f, y, paintText)
                 y += 20f
             } else {
-                listaStocuriConsumabile.sortedBy { it["numeConsumabil"]?.toString() ?: "" }.forEachIndexed { index, stocDoc ->
+                listaStocuriComplete.sortedBy { it["numeConsumabil"]?.toString() ?: "" }.forEachIndexed { index, stocDoc ->
                     if (y > 780f) return@forEachIndexed // Siguranță limită pagină
 
                     val nume = stocDoc["numeConsumabil"]?.toString() ?: "Consumabil"
                     val cant = (stocDoc["stocDisponibil"] as? Number)?.toDouble() ?: 0.0
                     val um = stocDoc["unitate"]?.toString() ?: "buc"
-                    val esteScazut = cant <= 5.0
+                    val esteScazut = cant <= 20.0
 
                     canvas.drawText("${index + 1}.", 35f, y, paintSub)
                     canvas.drawText(nume, 65f, y, paintTextBold)
@@ -548,25 +711,9 @@ fun GestiuneConsumabileScreen(
     Scaffold(
         topBar = {
             Column(modifier = Modifier.fillMaxWidth().background(Color.White).padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Consumabile & Auxiliare", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color(0xFF00695C))
-                        Text("Gestiune stocuri, intrări și rapoarte consum", fontSize = 12.sp, color = Color.Gray)
-                    }
-                    FilledTonalIconButton(
-                        onClick = onBackClick,
-                        modifier = Modifier.size(52.dp),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Înapoi")
-                    }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("Consumabile & Auxiliare", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color(0xFF00695C))
+                    Text("Gestiune stocuri, intrări și rapoarte consum", fontSize = 12.sp, color = Color.Gray)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -733,7 +880,7 @@ fun GestiuneConsumabileScreen(
                     Text("Stocuri Curente Consumabile & Auxiliare (Apasă pe un card pentru intrare rapidă):", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
 
-                if (listaStocuriConsumabile.isEmpty()) {
+                if (listaStocuriComplete.isEmpty()) {
                     item {
                         Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F5F5))) {
                             Text("Nu există consumabile înregistrate încă. Folosiți formularul de mai sus pentru a adăuga primul stoc sau asociați consumabile la repere în Nomenclator BOM.", modifier = Modifier.padding(16.dp), color = Color.Gray, fontSize = 13.sp)
@@ -741,7 +888,7 @@ fun GestiuneConsumabileScreen(
                     }
                 }
 
-                items(listaStocuriConsumabile) { stocDoc ->
+                items(listaStocuriComplete) { stocDoc ->
                     val nume = stocDoc["numeConsumabil"]?.toString() ?: "Consumabil"
                     val cant = (stocDoc["stocDisponibil"] as? Number)?.toDouble() ?: 0.0
                     val um = stocDoc["unitate"]?.toString() ?: "buc"
@@ -861,7 +1008,11 @@ fun GestiuneConsumabileScreen(
                     val op = nota["operator"]?.toString() ?: ""
                     val obs = nota["observatii"]?.toString() ?: ""
                     val ts = (nota["timestamp"] as? Number)?.toLong() ?: 0L
-                    val dataOraStr = if (ts > 0L) SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(java.util.Date(ts)) else ""
+                    val dataOraStr = if (ts > 0L) {
+                        SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).apply {
+                            timeZone = java.util.TimeZone.getTimeZone("Europe/Bucharest")
+                        }.format(java.util.Date(ts))
+                    } else ""
                     val tip = nota["tipTranzactie"]?.toString() ?: ""
 
                     Card(
@@ -904,23 +1055,49 @@ fun GestiuneConsumabileScreen(
 
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (esteRaportSaptamanal) "Filtru Consumabil (Raport Săptămânal):" else "Filtru Consumabil (Raport Lunar):", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
-                                selected = filtruConsumabilSelectat == "TOATE",
-                                onClick = { filtruConsumabilSelectat = "TOATE" },
-                                label = { Text("Toate", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                            )
-                            toateConsumabileleUnice.take(4).forEach { cNume ->
-                                FilterChip(
-                                    selected = filtruConsumabilSelectat == cNume,
-                                    onClick = { filtruConsumabilSelectat = cNume },
-                                    label = { Text(cNume, fontSize = 11.sp) }
-                                )
+                        Text(
+                            text = if (esteRaportSaptamanal) "Filtru Consumabil (Raport Săptămânal):" else "Filtru Consumabil (Raport Lunar):",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Gray
+                        )
+
+                        // 1. Butonul "Toate" singur pe primul rând, ocupând toată lățimea
+                        FilterChip(
+                            modifier = Modifier.fillMaxWidth(),
+                            selected = filtruConsumabilSelectat == "TOATE",
+                            onClick = { filtruConsumabilSelectat = "TOATE" },
+                            label = { Text("Toate", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        )
+
+                        // 2. Cele 4 consumabile unice împărțite în grupuri de câte 2
+                        val randuriConsumabile = toateConsumabileleUnice.take(4).chunked(2)
+
+                        randuriConsumabile.forEach { elementePeRand ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                elementePeRand.forEach { cNume ->
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        FilterChip(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            selected = filtruConsumabilSelectat == cNume,
+                                            onClick = { filtruConsumabilSelectat = cNume },
+                                            label = { Text(cNume, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+
+                                // Siguranță în cazul în care sunt mai puțin de 4 elemente în listă
+                                if (elementePeRand.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }
                 }
+
 
                 val grupuriPePerioada = if (esteRaportSaptamanal) grupuriSaptamana else grupuriLuna
 
@@ -978,7 +1155,7 @@ fun GestiuneConsumabileScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                             // Detaliu ultimele operațiuni de raportare care au generat acest consum
                             Text("Exemple raportări recente din această perioadă:", fontSize = 11.sp, color = Color.Gray)
-                            listaInregistrari.take(5).forEach { reg ->
+                            listaInregistrari.forEach { reg ->
                                 val piesaSauScaun = reg["reperSauModel"]?.toString() ?: reg["articolId"]?.toString() ?: ""
                                 val cantPiese = reg["cantitatePieseProduse"]?.toString() ?: ""
                                 val cantConsumata = (reg["cantitate"] as? Number)?.toDouble() ?: 0.0

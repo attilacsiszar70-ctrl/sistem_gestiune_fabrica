@@ -68,20 +68,6 @@ fun LansarePlanScreen(
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    FilledTonalIconButton(
-                        onClick = onBackClick,
-                        modifier = Modifier.size(56.dp),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowBack,
-                            contentDescription = "Înapoi",
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
                 }
                 Text("Trimiterea, suplimentarea și managementul loturilor de scaune", fontSize = 13.sp, color = Color.Gray)
                 Divider(color = Color.LightGray.copy(alpha = 0.4f), modifier = Modifier.padding(top = 4.dp))

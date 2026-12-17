@@ -14,3 +14,4 @@
 .cxx
 local.properties
 .aider*
+!/app/build/outputs/apk/debug/app-debug.apk

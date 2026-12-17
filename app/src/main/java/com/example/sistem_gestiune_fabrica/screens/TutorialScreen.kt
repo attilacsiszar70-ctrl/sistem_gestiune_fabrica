@@ -74,21 +74,6 @@ fun TutorialScreen(
                     color = Color.Gray
                 )
             }
-            
-            FilledTonalIconButton(
-                onClick = onBackClick,
-                modifier = Modifier.size(56.dp),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.primary
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.ArrowBack,
-                    contentDescription = "Înapoi",
-                    modifier = Modifier.size(32.dp)
-                )
-            }
         }
         
         Spacer(modifier = Modifier.height(16.dp))

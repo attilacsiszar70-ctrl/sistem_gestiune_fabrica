@@ -66,6 +66,7 @@ fun TrasabilitateArboreScreen(
 
     var modelSelectatId by remember { mutableStateOf("") }
     var reperSelectatPtDetalii by remember { mutableStateOf<String?>(null) }
+    var afiseazaDialogOptiuniPdf by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         firestore.collection("comenzi_productie").addSnapshotListener { snapshot, _ ->
@@ -203,38 +204,67 @@ fun TrasabilitateArboreScreen(
 
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = {
-                        genereazaSiDeschideRaportPdfA4(
-                            context = context,
-                            listaComenzi = listaComenzi,
-                            listaStocuriFaze = listaStocuriFaze,
-                            listaIstoric = listaIstoricProductie
-                        )
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text("📄 EXPORT PDF A4", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White)
-                }
-
-                FilledTonalIconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.size(56.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Înapoi",
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+            Button(
+                onClick = { afiseazaDialogOptiuniPdf = true },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text("📄 EXPORT PDF A4", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White)
             }
+        }
+
+        if (afiseazaDialogOptiuniPdf) {
+            AlertDialog(
+                onDismissRequest = { afiseazaDialogOptiuniPdf = false },
+                title = {
+                    Text("📄 Raport PDF Trasabilitate", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                },
+                text = {
+                    Text("Alegeți cum doriți să utilizați raportul PDF generat:", fontSize = 13.sp, color = Color.DarkGray)
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            afiseazaDialogOptiuniPdf = false
+                            genereazaRaportPdfA4(
+                                context = context,
+                                listaComenzi = listaComenzi,
+                                listaStocuriFaze = listaStocuriFaze,
+                                listaIstoric = listaIstoricProductie,
+                                doarDeschide = true
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D47A1))
+                    ) {
+                        Text("👁️ Deschide PDF")
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { afiseazaDialogOptiuniPdf = false }
+                        ) {
+                            Text("Anulează")
+                        }
+                        Button(
+                            onClick = {
+                                afiseazaDialogOptiuniPdf = false
+                                genereazaRaportPdfA4(
+                                    context = context,
+                                    listaComenzi = listaComenzi,
+                                    listaStocuriFaze = listaStocuriFaze,
+                                    listaIstoric = listaIstoricProductie,
+                                    doarDeschide = false
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                        ) {
+                            Text("📤 Trimite")
+                        }
+                    }
+                }
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -327,7 +357,7 @@ fun TrasabilitateArboreScreen(
                 val esteGatuire = (codAtelierGatuire == "Atelier0")
                 SageataFluxCuText("Flux Prelucrare Primară")
                 CardEtapaCuRepere(
-                    titluEtapa = "⚙️ ATELIERUL 0: PRELUCRARE OPȚIONALĂ",
+                    titluEtapa = "⚙️ ATELIERUL 0: PRELUCRARE",
                     procentEtapa = procAt0,
                     culoareEtapa = Color(0xFF673AB7),
                     esteGatuire = esteGatuire,
@@ -780,11 +810,12 @@ fun SageataFluxCuText(eticheta: String) {
 }
 
 // --- GENERATOR RAPORT PROFESIONAL PDF A4 ---
-fun genereazaSiDeschideRaportPdfA4(
+fun genereazaRaportPdfA4(
     context: Context,
     listaComenzi: List<Map<String, Any>>,
     listaStocuriFaze: List<Map<String, Any>>,
-    listaIstoric: List<Map<String, Any>>
+    listaIstoric: List<Map<String, Any>>,
+    doarDeschide: Boolean = true
 ) {
     try {
         val pdfDocument = PdfDocument()
@@ -976,7 +1007,7 @@ fun genereazaSiDeschideRaportPdfA4(
         }
 
         // Salvare fișier PDF în cache-ul aplicației
-        val numeFisier = "Raport_Toti_Produsele.pdf"
+        val numeFisier = "Raport toate produsele.pdf"
         val folderCache = File(context.cacheDir, "rapoarte").apply { if (!exists()) mkdirs() }
         val fisierDestinatie = File(folderCache, numeFisier)
 
@@ -985,16 +1016,35 @@ fun genereazaSiDeschideRaportPdfA4(
         outputStream.close()
         pdfDocument.close()
 
-        // Distribuire directă prin WhatsApp / Aplicații de mesagerie / Email
         val uriSecurizat = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", fisierDestinatie)
-        val intentiePartajare = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
-            putExtra(Intent.EXTRA_STREAM, uriSecurizat)
-            putExtra(Intent.EXTRA_SUBJECT, "Raport Producție & Trasabilitate - Toate Produsele")
-            putExtra(Intent.EXTRA_TEXT, "Atașat raportul de producție și trasabilitate pentru toate produsele active.")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+        if (doarDeschide) {
+            // Deschidere directă a fișierului PDF cu o aplicație de vizualizare (PDF Viewer, Drive PDF, etc.)
+            val intentieVizualizare = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uriSecurizat, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(Intent.createChooser(intentieVizualizare, "Deschide PDF-ul cu..."))
+            } catch (e: Exception) {
+                Toast.makeText(context, "Nu a fost găsită o aplicație pentru deschiderea PDF: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            // Distribuire / Partajare (Share pe WhatsApp, Email, etc.)
+            val intentiePartajare = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uriSecurizat)
+                putExtra(Intent.EXTRA_SUBJECT, "Raport Producție & Trasabilitate - Toate Produsele")
+                putExtra(Intent.EXTRA_TEXT, "Atașat raportul de producție și trasabilitate pentru toate produsele active.")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            try {
+                context.startActivity(Intent.createChooser(intentiePartajare, "Trimite raportul pe WhatsApp sau altă aplicație..."))
+            } catch (e: Exception) {
+                Toast.makeText(context, "Eroare la partajare: ${e.message}", Toast.LENGTH_LONG).show()
+            }
         }
-        context.startActivity(Intent.createChooser(intentiePartajare, "Trimite raportul pe WhatsApp sau altă aplicație..."))
     } catch (e: Exception) {
         Toast.makeText(context, "Eroare la generare PDF: ${e.message}", Toast.LENGTH_LONG).show()
     }

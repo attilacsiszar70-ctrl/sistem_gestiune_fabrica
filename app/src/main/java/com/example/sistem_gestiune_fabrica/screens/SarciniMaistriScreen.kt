@@ -15,8 +15,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.PlatformTextStyle
 import com.google.firebase.firestore.FirebaseFirestore
-
 data class SarcinaMaistru(
     val reperId: String,
     val denumirePiesa: String,
@@ -27,7 +28,7 @@ data class SarcinaMaistru(
     val tintaPlan: Int,
     val ramas: Int,
     val procent: Float,
-    val prioritate: String // "CRITIC", "URGENT", "NORMAL"
+    val prioritate: String // "CRITIC", "URGENT", "NORMAL","FINALIZAT"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,13 +111,12 @@ fun SarciniMaistriScreen(
 
                     // Calculare prioritate pe baza progresului efectiv și a stocului
                     val prioritate = when {
-                        stocCurent < 0 -> "CRITIC" // Stoc negativ = blocaj critic
-                        stocCurent == 0 && ramas > 0 -> "CRITIC" // Fără stoc dar mai e de produs
-                        procentEfectiv >= 100f -> "NORMAL" // Avem suficient pe stoc
-                        procentEfectiv < 25f -> "CRITIC"
-                        procentEfectiv < 50f -> "URGENT"
-                        else -> "NORMAL"
+                        procentEfectiv >= 100f -> "FINALIZAT" // Acoperă direct tot ce este de la 100 în sus
+                        procentEfectiv < 25f   -> "CRITIC"    // Verificăm întâi pragul cel mai periculos
+                        procentEfectiv < 50f   -> "URGENT"    // Dacă a trecut de 25, dar e sub 50, devine URGENT
+                        else                   -> "NORMAL"    // Tot ce este între 50f și 99.99f devine NORMAL
                     }
+
 
                     if (ateliereUtilizator.contains(atelierPiesa) && reperId.isNotEmpty()) {
                         listaSarcini.add(
@@ -161,11 +161,12 @@ fun SarciniMaistriScreen(
 
                     // Calculare prioritate pe baza progresului efectiv
                     val prioritate = when {
-                        procentEfectiv >= 100f -> "NORMAL" // Avem suficient pe stoc
-                        procentEfectiv < 25f -> "CRITIC"
-                        procentEfectiv < 50f -> "URGENT"
-                        else -> "NORMAL"
+                        procentEfectiv >= 100f -> "FINALIZAT" // Acoperă direct tot ce este de la 100 în sus
+                        procentEfectiv < 25f   -> "CRITIC"    // Verificăm întâi pragul cel mai periculos
+                        procentEfectiv < 50f   -> "URGENT"    // Dacă a trecut de 25, dar e sub 50, devine URGENT
+                        else                   -> "NORMAL"    // Tot ce este între 50f și 99.99f devine NORMAL
                     }
+
 
                     listaSarcini.add(
                         SarcinaMaistru(
@@ -200,99 +201,167 @@ fun SarciniMaistriScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         // --- ZONĂ FIXĂ (NU SCROLLABILĂ) ---
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Sarcini Maistri", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("Cont activ: $usernameCurent pe sectoarele $ateliereUtilizator", fontSize = 11.sp, color = Color.Gray)
-                }
-
-                FilledTonalIconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.size(56.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Înapoi",
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text("Sarcini Maistri", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Cont activ: $usernameCurent pe sectoarele $ateliereUtilizator", fontSize = 11.sp, color = Color.Gray)
             }
 
-            // --- FILTRE PRIORITATE ---
+            // --- FILTRE PRIORITATE (5 PE UN RÂND, FĂRĂ RUPERE DE TEXT) ---
+            val stilPrioritate = TextStyle(
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                platformStyle = PlatformTextStyle(includeFontPadding = false)
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                // 1. TOATE
                 FilterChip(
                     selected = prioritateSelectata == null,
                     onClick = { prioritateSelectata = null },
-                    label = { Text("TOATE", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp, max = 32.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    label = {
+                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 0.dp), contentAlignment = Alignment.Center) {
+                            Text("TOATE", style = stilPrioritate, maxLines = 1, softWrap = false)
+                        }
+                    }
                 )
+
+                // 2. <25%
                 FilterChip(
                     selected = prioritateSelectata == "CRITIC",
                     onClick = { prioritateSelectata = if (prioritateSelectata == "CRITIC") null else "CRITIC" },
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp, max = 32.dp),
+                    shape = RoundedCornerShape(8.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFFDC3545),
                         selectedLabelColor = Color.White
                     ),
-                    label = { Text("CRITIC 🔴", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    label = {
+                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 0.dp), contentAlignment = Alignment.Center) {
+                            Text("🔴<25%", style = stilPrioritate, maxLines = 1, softWrap = false)
+                        }
+                    }
                 )
+
+                // 3. <50%
                 FilterChip(
                     selected = prioritateSelectata == "URGENT",
                     onClick = { prioritateSelectata = if (prioritateSelectata == "URGENT") null else "URGENT" },
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp, max = 32.dp),
+                    shape = RoundedCornerShape(8.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFFFBC02D),
                         selectedLabelColor = Color.Black
                     ),
-                    label = { Text("URGENT 🟡", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    label = {
+                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 0.dp), contentAlignment = Alignment.Center) {
+                            Text("🟠<50%", style = stilPrioritate, maxLines = 1, softWrap = false)
+                        }
+                    }
                 )
+
+                // 4. <100%
                 FilterChip(
                     selected = prioritateSelectata == "NORMAL",
                     onClick = { prioritateSelectata = if (prioritateSelectata == "NORMAL") null else "NORMAL" },
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp, max = 32.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFFBC02D),
+                        selectedLabelColor = Color.Black
+                    ),
+                    label = {
+                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 0.dp), contentAlignment = Alignment.Center) {
+                            Text("🟡<100%", style = stilPrioritate, maxLines = 1, softWrap = false)
+                        }
+                    }
+                )
+
+                // 5. >100%
+                FilterChip(
+                    selected = prioritateSelectata == "FINALIZAT",
+                    onClick = { prioritateSelectata = if (prioritateSelectata == "FINALIZAT") null else "FINALIZAT" },
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp, max = 32.dp),
+                    shape = RoundedCornerShape(8.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFF198754),
                         selectedLabelColor = Color.White
                     ),
-                    label = { Text("NORMAL 🟢", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    label = {
+                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 0.dp), contentAlignment = Alignment.Center) {
+                            Text("🟢>100%", style = stilPrioritate, maxLines = 1, softWrap = false)
+                        }
+                    }
                 )
             }
 
-            // --- FILTRE ATELIERE ---
+            // --- FILTRE ATELIERE GRUPATE PE 4 COLOANE ---
             val ateliereDisponibile = ateliereUtilizator.sorted()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                FilterChip(
-                    selected = atelierSelectat == null,
-                    onClick = { atelierSelectat = null },
-                    label = { Text("TOATE ATELIERE", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                )
-                ateliereDisponibile.forEach { atelier ->
-                    val numeScurt = when(atelier) {
-                        "Atelier0" -> "ATELIER 0"
-                        "Atelier1" -> "ATELIER 1"
-                        "Atelier2" -> "ATELIER 2"
-                        "Atelier3" -> "ATELIER 3"
-                        "Atelier4" -> "ATELIER 4"
-                        else -> atelier.uppercase()
+            val optiuniAtelier: List<String?> = listOf(null) + ateliereDisponibile
+            val randuriAteliere = optiuniAtelier.chunked(4)
+
+            val stilAtelier = TextStyle(
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                platformStyle = PlatformTextStyle(includeFontPadding = false)
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                randuriAteliere.forEach { rand ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        for (i in 0 until 4) {
+                            if (i < rand.size) {
+                                val at = rand[i]
+                                val textAfisat = if (at == null) {
+                                    "TOATE"
+                                } else {
+                                    when (at) {
+                                        "Atelier0" -> "ATELIER 0"
+                                        "Atelier1" -> "ATELIER 1"
+                                        "Atelier2" -> "ATELIER 2"
+                                        "Atelier3" -> "ATELIER 3"
+                                        "Atelier4" -> "ATELIER 4"
+                                        else -> at.uppercase()
+                                    }
+                                }
+
+                                FilterChip(
+                                    selected = atelierSelectat == at,
+                                    onClick = {
+                                        atelierSelectat = if (at == null) null else if (atelierSelectat == at) null else at
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 28.dp, max = 32.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    label = {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 0.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = textAfisat,
+                                                style = stilAtelier,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                )
+                            } else {
+                                // Spațiu gol pentru a menține alinierea exactă pe 4 coloane egale
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
-                    FilterChip(
-                        selected = atelierSelectat == atelier,
-                        onClick = { atelierSelectat = if (atelierSelectat == atelier) null else atelier },
-                        label = { Text(numeScurt, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                    )
                 }
             }
         }
@@ -309,7 +378,8 @@ fun SarciniMaistriScreen(
             items(sarciniFiltrate) { sarcina ->
                 val culoarePrioritate = when(sarcina.prioritate) {
                     "CRITIC" -> Color(0xFFDC3545)
-                    "URGENT" -> Color(0xFFFBC02D)
+                    "URGENT" -> Color(0xFFF57C00)
+                    "NORMAL" -> Color(0xFFFFC107)
                     else -> Color(0xFF198754)
                 }
 

@@ -26,6 +26,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+import androidx.compose.ui.text.style.TextOverflow
 
 data class IntrareRaportareIndividuala(
     val cantitate: Int,
@@ -64,9 +66,11 @@ fun FisaZilnicaOperatoriScreen(
     var listaComenziProductie by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
     var seIncarca by remember { mutableStateOf(true) }
 
+    val fusOrarRo = remember { TimeZone.getTimeZone("Europe/Bucharest") }
+
     // Calendar & Ziua selectată (implicit AZI)
     val calendarSelectat = remember {
-        Calendar.getInstance().apply {
+        Calendar.getInstance(fusOrarRo).apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
@@ -97,9 +101,9 @@ fun FisaZilnicaOperatoriScreen(
         }
     }
 
-    // Calculăm intervalul zilei selectate (start: 00:00:00, end: 23:59:59.999)
+    // Calculăm intervalul zilei selectate (start: 00:00:00, end: 23:59:59.999) forțat pe fusul orar Europe/Bucharest
     val startOfDay = remember(timestampZiSelectata) {
-        Calendar.getInstance().apply {
+        Calendar.getInstance(fusOrarRo).apply {
             timeInMillis = timestampZiSelectata
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -108,7 +112,7 @@ fun FisaZilnicaOperatoriScreen(
         }.timeInMillis
     }
     val endOfDay = remember(timestampZiSelectata) {
-        Calendar.getInstance().apply {
+        Calendar.getInstance(fusOrarRo).apply {
             timeInMillis = timestampZiSelectata
             set(Calendar.HOUR_OF_DAY, 23)
             set(Calendar.MINUTE, 59)
@@ -211,13 +215,16 @@ fun FisaZilnicaOperatoriScreen(
 
                 val cantitatePiesaTotala = rapoartePiesa.sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
                 val ultimulTs = rapoartePiesa.mapNotNull { it["timestamp"] as? Long }.maxOrNull() ?: 0L
-                val oraStr = if (ultimulTs > 0) SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ultimulTs)) else "--:--"
+                val sdfOraRo = SimpleDateFormat("HH:mm", Locale.getDefault()).apply {
+                    timeZone = fusOrarRo
+                }
+                val oraStr = if (ultimulTs > 0) sdfOraRo.format(Date(ultimulTs)) else "--:--"
 
                 // Extragem fiecare înregistrare individuală cronologic
                 val intrari = rapoartePiesa.sortedBy { (it["timestamp"] as? Long) ?: 0L }.map { r ->
                     val q = (r["cantitateOk"] as? Long)?.toInt() ?: 0
                     val ts = (r["timestamp"] as? Long) ?: 0L
-                    val o = if (ts > 0) SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts)) else "--:--"
+                    val o = if (ts > 0) sdfOraRo.format(Date(ts)) else "--:--"
                     IntrareRaportareIndividuala(cantitate = q, ora = o)
                 }
 
@@ -261,12 +268,16 @@ fun FisaZilnicaOperatoriScreen(
         raportariZiCurenta.mapNotNull { it["operator"]?.toString()?.trim()?.lowercase() }.distinct().size
     }
 
-    val formatDataZi = remember { SimpleDateFormat("EEEE, dd MMMM yyyy", Locale("ro", "RO")) }
+    val formatDataZi = remember {
+        SimpleDateFormat("EEEE, dd MMMM yyyy", Locale("ro", "RO")).apply {
+            timeZone = fusOrarRo
+        }
+    }
     val stringDataCurenta = formatDataZi.format(Date(timestampZiSelectata)).replaceFirstChar { it.uppercase() }
 
     val esteAstazi = remember(timestampZiSelectata) {
-        val aziCal = Calendar.getInstance()
-        val selCal = Calendar.getInstance().apply { timeInMillis = timestampZiSelectata }
+        val aziCal = Calendar.getInstance(fusOrarRo)
+        val selCal = Calendar.getInstance(fusOrarRo).apply { timeInMillis = timestampZiSelectata }
         aziCal.get(Calendar.YEAR) == selCal.get(Calendar.YEAR) &&
                 aziCal.get(Calendar.DAY_OF_YEAR) == selCal.get(Calendar.DAY_OF_YEAR)
     }
@@ -275,33 +286,7 @@ fun FisaZilnicaOperatoriScreen(
         raportariZiCurenta.mapNotNull { it["operator"]?.toString()?.trim()?.lowercase() }.distinct().sorted()
     }
 
-    Scaffold(
-        bottomBar = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color.White)
-                    .border(1.dp, Color.LightGray.copy(alpha = 0.4f))
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                FilledTonalIconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.size(56.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Înapoi",
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
+    Scaffold { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -344,7 +329,7 @@ fun FisaZilnicaOperatoriScreen(
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    val c = Calendar.getInstance().apply {
+                                    val c = Calendar.getInstance(fusOrarRo).apply {
                                         timeInMillis = timestampZiSelectata
                                         add(Calendar.DAY_OF_YEAR, -1)
                                     }
@@ -359,7 +344,7 @@ fun FisaZilnicaOperatoriScreen(
 
                             OutlinedButton(
                                 onClick = {
-                                    val c = Calendar.getInstance().apply {
+                                    val c = Calendar.getInstance(fusOrarRo).apply {
                                         timeInMillis = timestampZiSelectata
                                         add(Calendar.DAY_OF_YEAR, 1)
                                     }
@@ -397,7 +382,7 @@ fun FisaZilnicaOperatoriScreen(
                         if (!esteAstazi) {
                             Button(
                                 onClick = {
-                                    val c = Calendar.getInstance().apply {
+                                    val c = Calendar.getInstance(fusOrarRo).apply {
                                         set(Calendar.HOUR_OF_DAY, 0)
                                         set(Calendar.MINUTE, 0)
                                         set(Calendar.SECOND, 0)
@@ -452,31 +437,71 @@ fun FisaZilnicaOperatoriScreen(
 
             // --- FILTRU PE OPERATOR (DOAR PENTRU ADMIN) ---
             if (esteAdmin && operatoriUnici.isNotEmpty()) {
-                item {
-                    Text(text = "Filtrează după operator:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.DarkGray)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FilterChip(
-                            selected = operatorSelectatFiltru == "TOTS",
-                            onClick = { operatorSelectatFiltru = "TOTS" },
-                            label = { Text("Toți (${operatoriUnici.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                item(key = "filtru_operatori") {
+                    val coloane = 5 // Schimbă aici oricând numărul de butoane pe rând
+                    val toateOptiunile = listOf("TOTS") + operatoriUnici
+                    val randuri = toateOptiunile.chunked(coloane)
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Filtrează după operator:",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.DarkGray
                         )
-                        operatoriUnici.forEach { opUser ->
-                            val numeAfis = mapUtilizatori[opUser]?.first?.split(" ")?.firstOrNull() ?: opUser
-                            FilterChip(
-                                selected = operatorSelectatFiltru == opUser,
-                                onClick = {
-                                    operatorSelectatFiltru = if (operatorSelectatFiltru == opUser) "TOTS" else opUser
-                                },
-                                label = { Text(numeAfis, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                            )
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            randuri.forEach { randOptiuni ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp) // Spațiu puțin mai mic între ele pentru 4 coloane
+                                ) {
+                                    randOptiuni.forEach { optiune ->
+                                        val esteToti = optiune == "TOTS"
+                                        val textAfisat = if (esteToti) {
+                                            "Toți (${operatoriUnici.size})"
+                                        } else {
+                                            mapUtilizatori[optiune]?.first?.substringBefore(" ") ?: optiune
+                                        }
+
+                                        FilterChip(
+                                            modifier = Modifier.weight(1f),
+                                            selected = operatorSelectatFiltru == optiune,
+                                            onClick = {
+                                                operatorSelectatFiltru = if (esteToti || operatorSelectatFiltru == optiune) {
+                                                    "TOTS"
+                                                } else {
+                                                    optiune
+                                                }
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = textAfisat,
+                                                    fontSize = 10.sp, // Font puțin mai mic ca să încapă bine 4 pe rând
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        )
+                                    }
+
+                                    val spatiiGoale = coloane - randOptiuni.size
+                                    repeat(spatiiGoale) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
+
+
 
             // --- STATUS ÎNCĂRCARE ---
             if (seIncarca) {

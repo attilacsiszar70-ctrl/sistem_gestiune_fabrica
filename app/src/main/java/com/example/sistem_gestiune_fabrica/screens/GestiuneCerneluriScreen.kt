@@ -178,24 +178,9 @@ fun GestiuneCerneluriScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Text("Gestiune Cerneluri Imprimare", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text("Operator: $numeUser", fontSize = 11.sp, color = Color.Gray)
-                }
-                
-                FilledTonalIconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.size(56.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Înapoi",
-                        modifier = Modifier.size(32.dp)
-                    )
                 }
             }
             

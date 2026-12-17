@@ -129,25 +129,9 @@ fun GestiuneStocuriScreen(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Monitorizare Stocuri", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
-                    Text("Situația componentelor din lotul de lucru curent PLIMOB", fontSize = 12.sp, color = Color.Gray)
-                }
-                FilledTonalIconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.size(56.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Înapoi",
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Text("Monitorizare Stocuri", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+                Text("Situația componentelor din lotul de lucru curent PLIMOB", fontSize = 12.sp, color = Color.Gray)
             }
 
             if (mesajStatus.isNotEmpty()) {

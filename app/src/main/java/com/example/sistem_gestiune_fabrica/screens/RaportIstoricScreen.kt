@@ -84,26 +84,7 @@ fun RaportIstoricScreen(
         }
     }
 
-    Scaffold(
-        bottomBar = {
-            Box(modifier = Modifier.fillMaxWidth().background(Color.White).border(1.dp, Color.LightGray.copy(alpha = 0.4f)).padding(16.dp), contentAlignment = Alignment.Center) {
-                FilledTonalIconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.size(56.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Înapoi",
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
+    Scaffold { innerPadding ->
         LazyColumn(modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
                 Text(text = "Realizări Live Calendar 📊", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = Color(0xFF00838F))
@@ -166,7 +147,9 @@ fun RaportIstoricScreen(
                     val rAtelier = raport["atelier"]?.toString() ?: "Atelier1"
                     val rQty = (raport["cantitateOk"] as? Long)?.toInt() ?: 0
                     val rUser = raport["operator"]?.toString() ?: "Operator"
-                    val dataFrumoasa = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date((raport["timestamp"] as? Long) ?: 0L))
+                    val dataFrumoasa = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("Europe/Bucharest")
+                    }.format(Date((raport["timestamp"] as? Long) ?: 0L))
                     Card(modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFDC3545).copy(alpha = 0.2f), RoundedCornerShape(10.dp)), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Row(modifier = Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {

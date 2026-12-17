@@ -24,6 +24,32 @@ import com.google.firebase.firestore.SetOptions
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.Calendar
+import java.util.TimeZone
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
+
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import android.content.Context
+import android.content.Intent
+import android.app.DatePickerDialog
+import android.graphics.Color as AndroidColor
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileOutputStream
+import java.math.BigDecimal
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,10 +59,13 @@ fun InventariereScreen(
     onBackClick: () -> Unit
 ) {
     val usernameCurent = userData["username"]?.toString() ?: "unknown"
-    val drepturiFerestre = userData["drepturiFerestre"] as? Map<String, Any> ?: mapOf<String, Any>()
-    val esteAdministrator = drepturiFerestre["administrare_drepturi"] as? Boolean ?: false
+    val drepturiFerestre = (userData["drepturiFerestre"] as? Map<*, *>) ?: emptyMap<Any, Any>()
+    val esteDoarCitire = drepturiFerestre["doar_citire"] == true || drepturiFerestre["doar_citire"]?.toString() == "true"
     val functieUserText = userData["functie"]?.toString() ?: "Operator"
     val esteSefSauAdmin = functieUserText.uppercase().contains("ADMIN") || functieUserText.uppercase().contains("MAISTRU")
+    val esteAdministrator = esteSefSauAdmin ||
+            drepturiFerestre["administrare_drepturi"] == true ||
+            drepturiFerestre["administrare_drepturi"]?.toString() == "true"
 
     var listaComenziActive by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
     var listaStocuriFaze by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
@@ -45,8 +74,13 @@ fun InventariereScreen(
 
     var atelierSelectat by remember { mutableStateOf<String?>(null) }
     var modelSelectat by remember { mutableStateOf<String?>(null) }
+    var utilizatorFiltruSelectat by remember { mutableStateOf<String?>(null) } // Filtru utilizator pentru Admin
+    var filtruTimpFisa by remember { mutableStateOf("TOATE") } // "AZI", "SAPTAMANA", "LUNA", "DATA_EXACTA", "TOATE"
+    var dataExactaSelectata by remember { mutableStateOf("") } // Format "dd.MM.yyyy"
+    var tabSelectat by remember { mutableStateOf("STOCURI") } // "STOCURI", "FISA_INVENTAR"
     var seIncarca by remember { mutableStateOf(true) }
     var mesajStatus by remember { mutableStateOf("") }
+    val context = LocalContext.current
 
     val ateliereDisponibile = listOf("Atelier0", "Atelier1", "Atelier2", "Atelier3", "Atelier4")
 
@@ -97,7 +131,8 @@ fun InventariereScreen(
                     if (atelierSelectat != null && atelierPiesa != atelierSelectat) return@forEach
 
                     val idDocStoc = "${reperId}_$atelierPiesa"
-                    val stocCurent = (listaStocuriFaze.find { it["idDoc"] == idDocStoc }?.get("stocDisponibil") as? Long)?.toInt() ?: 0
+                    val stocCurent = ((listaStocuriFaze.find { it["idDoc"] == idDocStoc }?.get("stocDisponibil") as? Long)?.toInt()
+                        ?: (listaStocuriFaze.find { it["idDoc"] == reperId }?.get("stocDisponibil") as? Long)?.toInt()) ?: 0
                     
                     // Calculăm stocul teoretic: realizat - consumat
                     val realizat = istoricRaportariPersonale
@@ -129,76 +164,365 @@ fun InventariereScreen(
         lista
     }
 
-    Scaffold(
-        bottomBar = {
-            Box(modifier = Modifier.fillMaxWidth().background(Color.White).border(1.dp, Color.LightGray.copy(alpha = 0.4f)).padding(16.dp), contentAlignment = Alignment.Center) {
-                FilledTonalIconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.size(56.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Înapoi",
-                        modifier = Modifier.size(32.dp)
-                    )
+    // Funcție de generare și trimitere / vizualizare PDF Fișă de Inventariere
+    fun genereazaFisaInventarierePdf(
+        utilizatorNume: String,
+        sectorNume: String,
+        perioadaFiltruNume: String,
+        elementeInventar: List<Map<String, Any>>,
+        doarVizualizare: Boolean = false
+    ) {
+        try {
+            val pdfDocument = PdfDocument()
+            var nrPagina = 1
+            var pageInfo = PdfDocument.PageInfo.Builder(595, 842, nrPagina).create() // A4 (595 x 842 pt)
+            var page = pdfDocument.startPage(pageInfo)
+            var canvas = page.canvas
+
+            val paintHeader = Paint().apply {
+                color = AndroidColor.rgb(0, 131, 143)
+                textSize = 17f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintSub = Paint().apply {
+                color = AndroidColor.DKGRAY
+                textSize = 10f
+                isAntiAlias = true
+            }
+            val paintTableHeader = Paint().apply {
+                color = AndroidColor.BLACK
+                textSize = 10f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintText = Paint().apply {
+                color = AndroidColor.BLACK
+                textSize = 9.5f
+                isAntiAlias = true
+            }
+            val paintTextBold = Paint().apply {
+                color = AndroidColor.BLACK
+                textSize = 9.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintTextRosuBold = Paint().apply {
+                color = AndroidColor.rgb(211, 47, 47) // Roșu pentru cantitate neconfirmată / respins
+                textSize = 9.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintStatusRosu = Paint().apply {
+                color = AndroidColor.rgb(211, 47, 47) // Roșu pentru text "RESPINS"
+                textSize = 9.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintStatusVerde = Paint().apply {
+                color = AndroidColor.rgb(46, 125, 50) // Verde pentru confirmat
+                textSize = 9.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintLinie = Paint().apply {
+                color = AndroidColor.LTGRAY
+                strokeWidth = 1f
+            }
+
+            val paintLinieAccent = Paint().apply {
+                color = AndroidColor.rgb(0, 131, 143)
+                strokeWidth = 1f
+            }
+            val paintSubtotalText = Paint().apply {
+                color = AndroidColor.rgb(0, 105, 92) // Verde petrol
+                textSize = 10f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintSubtotalValoare = Paint().apply {
+                color = AndroidColor.rgb(0, 131, 143)
+                textSize = 10.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+
+            val paintModelHeader = Paint().apply {
+                color = AndroidColor.rgb(230, 81, 0) // Portocaliu închis / maroniu distinct
+                textSize = 11.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintModelHeaderBg = Paint().apply {
+                color = AndroidColor.rgb(255, 243, 224) // Fundal subtil portocaliu deschis
+            }
+
+            val dataGenerare = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).apply {
+                timeZone = java.util.TimeZone.getTimeZone("Europe/Bucharest")
+            }.format(Date())
+
+            var y = 45f
+
+            fun deseneazaCapTabel(c: Canvas, startY: Float): Float {
+                var curY = startY
+                c.drawText("Nr.", 35f, curY, paintTableHeader)
+                c.drawText("Denumire Piesă / Reper", 55f, curY, paintTableHeader)
+                c.drawText("Model / Produs", 205f, curY, paintTableHeader)
+                c.drawText("Zonă / Observație", 305f, curY, paintTableHeader)
+                c.drawText("Cant. Inițială", 405f, curY, paintTableHeader)
+                c.drawText("Numărat", 465f, curY, paintTableHeader)
+                c.drawText("Stare", 520f, curY, paintTableHeader)
+                curY += 8f
+                c.drawLine(35f, curY, 560f, curY, paintLinie)
+                curY += 16f
+                return curY
+            }
+
+            fun deseneazaSubsol(c: Canvas, paginaCurenta: Int) {
+                c.drawLine(35f, 805f, 560f, 805f, paintLinie)
+                c.drawText("Fișă oficială de inventariere • Generat din Sistem Gestiune Fabrică", 35f, 820f, paintSub)
+                c.drawText("Pagina $paginaCurenta", 510f, 820f, paintSub)
+            }
+
+            fun verificaSiSchimbaPagina(spatiuNecesar: Float) {
+                if (y + spatiuNecesar > 790f) {
+                    deseneazaSubsol(canvas, nrPagina)
+                    pdfDocument.finishPage(page)
+                    nrPagina++
+                    pageInfo = PdfDocument.PageInfo.Builder(595, 842, nrPagina).create()
+                    page = pdfDocument.startPage(pageInfo)
+                    canvas = page.canvas
+
+                    var headerY = 40f
+                    canvas.drawText("FIȘĂ DE INVENTARIERE STOCURI (Continuare)", 35f, headerY, paintHeader)
+                    headerY += 16f
+                    canvas.drawText("Operator: $utilizatorNume  •  Sector/Atelier: $sectorNume  •  Perioadă: $perioadaFiltruNume", 35f, headerY, paintSub)
+                    headerY += 14f
+                    canvas.drawLine(35f, headerY, 560f, headerY, paintLinie)
+                    headerY += 20f
+
+                    y = deseneazaCapTabel(canvas, headerY)
                 }
             }
+
+            // --- HEADER PAGINA 1 ---
+            canvas.drawText("FIȘĂ DE INVENTARIERE STOCURI PLIMOB 2", 35f, y, paintHeader)
+            y += 18f
+            canvas.drawText("Operator: $utilizatorNume  •  Sector/Atelier: $sectorNume  •  Perioadă: $perioadaFiltruNume", 35f, y, paintSub)
+            y += 14f
+            canvas.drawText("Generat la: $dataGenerare", 35f, y, paintSub)
+            y += 14f
+            canvas.drawLine(35f, y, 560f, y, paintLinie)
+            y += 24f
+
+            y = deseneazaCapTabel(canvas, y)
+
+            if (elementeInventar.isEmpty()) {
+                canvas.drawText("Nu există înregistrări în fișa de inventariere selectată.", 35f, y, paintText)
+                y += 20f
+            } else {
+                // 1. Grupăm mai întâi pe Model/Produs, sortate alfabetic
+                val grupatePeModel = elementeInventar.groupBy { prop ->
+                    val m = prop["modelNume"]?.toString()?.trim() ?: ""
+                    m.ifEmpty { "Model Nespecificat" }
+                }.toSortedMap()
+
+                var indexGlobal = 1
+
+                grupatePeModel.forEach { (numeModel, elementeModel) ->
+                    // Verificăm dacă avem loc pentru header-ul de model + cel puțin un rând
+                    verificaSiSchimbaPagina(50f)
+
+                    // Header secțiune Model / Produs
+                    canvas.drawRect(35f, y - 11f, 560f, y + 4f, paintModelHeaderBg)
+                    canvas.drawText("📦 MODEL: ${numeModel.uppercase()}", 40f, y, paintModelHeader)
+                    y += 6f
+                    canvas.drawLine(35f, y, 560f, y, paintLinieAccent)
+                    y += 14f
+
+                    // 2. În interiorul modelului, grupăm pe piese unice (reperId + denumire + atelier)
+                    val grupatePePiesa = elementeModel.groupBy { prop ->
+                        val rId = prop["reperId"]?.toString() ?: ""
+                        val d = prop["denumirePiesa"]?.toString() ?: rId
+                        val at = prop["atelier"]?.toString() ?: ""
+                        "$rId|$d|$at"
+                    }
+
+                    grupatePePiesa.forEach { (_, listaInregistrariPiesa) ->
+                        val denumire = listaInregistrariPiesa.firstOrNull()?.get("denumirePiesa")?.toString()
+                            ?: listaInregistrariPiesa.firstOrNull()?.get("reperId")?.toString() ?: "-"
+                        val model = listaInregistrariPiesa.firstOrNull()?.get("modelNume")?.toString() ?: numeModel
+
+                        // Afișăm fiecare zonă / înregistrare a acestei piese
+                        listaInregistrariPiesa.forEach { prop ->
+                            verificaSiSchimbaPagina(20f)
+
+                            val zona = prop["zona"]?.toString() ?: "General"
+                            val cant = (prop["cantitateGasitaInZona"] as? Number)?.toInt()
+                                ?: (prop["stocNou"] as? Number)?.toInt() ?: 0
+                            val cantInitiala = (prop["stocVechi"] as? Number)?.toInt()
+                                ?: (prop["stocTeoretic"] as? Number)?.toInt() ?: 0
+                            val tip = prop["tipActiune"]?.toString() ?: "SETEAZA_TOTAL"
+                            val stare = prop["status"]?.toString() ?: "in_asteptare"
+                            val esteConfirmat = stare == "confirmat"
+                            val stareText = if (esteConfirmat) "CONFIRMAT" else "RESPINS"
+
+                            canvas.drawText("$indexGlobal.", 35f, y, paintSub)
+
+                            val denumireScurta = if (denumire.length > 23) denumire.take(22) + ".." else denumire
+                            val modelScurt = if (model.length > 16) model.take(15) + ".." else model
+                            val zonaScurta = if (zona.length > 15) zona.take(14) + ".." else zona
+
+                            canvas.drawText(denumireScurta, 55f, y, paintText)
+                            canvas.drawText(modelScurt, 205f, y, paintText)
+                            canvas.drawText(zonaScurta, 305f, y, paintText)
+                            canvas.drawText("$cantInitiala buc", 405f, y, paintText)
+
+                            val semn = if (tip == "ADAUGA") "+$cant buc" else "$cant buc"
+                            val paintCantitateAplicat = if (esteConfirmat) paintTextBold else paintTextRosuBold
+                            val paintStareAplicat = if (esteConfirmat) paintStatusVerde else paintStatusRosu
+
+                            canvas.drawText(semn, 465f, y, paintCantitateAplicat)
+                            canvas.drawText(stareText, 520f, y, paintStareAplicat)
+
+                            y += 5f
+                            canvas.drawLine(35f, y, 560f, y, paintLinie)
+                            y += 14f
+                            indexGlobal++
+                        }
+
+                        // Calculăm valorile pentru rândul de subtotal al piesei
+                        val reperIdPiesa = listaInregistrariPiesa.firstOrNull()?.get("reperId")?.toString() ?: ""
+                        val atelierPiesa = listaInregistrariPiesa.firstOrNull()?.get("atelier")?.toString() ?: ""
+                        val idDocStocPiesa = "${reperIdPiesa}_$atelierPiesa"
+
+                        val stocFizicActualBaza = ((listaStocuriFaze.find { it["idDoc"] == idDocStocPiesa }?.get("stocDisponibil") as? Long)?.toInt()
+                            ?: (listaStocuriFaze.find { it["idDoc"] == reperIdPiesa }?.get("stocDisponibil") as? Long)?.toInt())
+                            ?: listaInregistrariPiesa.lastOrNull { it["status"]?.toString() == "confirmat" }?.let {
+                                (it["stocNou"] as? Number)?.toInt() ?: (it["cantitateGasitaInZona"] as? Number)?.toInt()
+                            }
+                            ?: (listaInregistrariPiesa.lastOrNull()?.get("stocVechi") as? Number)?.toInt()
+                            ?: 0
+
+                        val totalNumaratConfirmatPiesa = listaInregistrariPiesa
+                            .filter { it["status"]?.toString() == "confirmat" }
+                            .sumOf { (it["cantitateGasitaInZona"] as? Number)?.toInt() ?: (it["stocNou"] as? Number)?.toInt() ?: 0 }
+
+                        verificaSiSchimbaPagina(25f)
+                        val denumireScurtaSub = if (denumire.length > 20) denumire.take(19) + ".." else denumire
+                        canvas.drawText("Subtotal '$denumireScurtaSub' (${listaInregistrariPiesa.size} zone):", 35f, y, paintSubtotalText)
+                        canvas.drawText("Stoc Fizic Actual: $stocFizicActualBaza BUC   |   Confirmat în fișă: $totalNumaratConfirmatPiesa BUC", 230f, y, paintSubtotalValoare)
+
+                        y += 5f
+                        canvas.drawLine(35f, y, 560f, y, paintLinieAccent)
+                        y += 15f
+                    }
+
+                    // Total bucăți confirmate pe acest model
+                    val totalBucatiModelConfirmate = elementeModel
+                        .filter { it["status"]?.toString() == "confirmat" }
+                        .sumOf {
+                            (it["cantitateGasitaInZona"] as? Number)?.toInt()
+                                ?: (it["stocNou"] as? Number)?.toInt() ?: 0
+                        }
+                    verificaSiSchimbaPagina(25f)
+                    canvas.drawText("Total confirmat model '$numeModel': $totalBucatiModelConfirmate BUC", 280f, y, paintModelHeader)
+                    y += 18f
+                }
+            }
+
+            // Total bucăți confirmate în fișă
+            verificaSiSchimbaPagina(35f)
+            y += 10f
+            val totalBucatiConfirmate = elementeInventar
+                .filter { it["status"]?.toString() == "confirmat" }
+                .sumOf {
+                    (it["cantitateGasitaInZona"] as? Number)?.toInt()
+                        ?: (it["stocNou"] as? Number)?.toInt() ?: 0
+                }
+            canvas.drawText("TOTAL PIESE CONFIRMATE ÎN FIȘĂ: $totalBucatiConfirmate BUC", 120f, y, paintHeader)
+
+            // Subsol ultima pagină
+            deseneazaSubsol(canvas, nrPagina)
+
+            pdfDocument.finishPage(page)
+
+            val folderCache = File(context.cacheDir, "inventar").apply { if (!exists()) mkdirs() }
+            val numeFisierCurat = "Fisa Inventar ${utilizatorNume.replace(" ", " ")} ${sectorNume}.pdf"
+            val fisierDestinatie = File(folderCache, numeFisierCurat)
+            val outputStream = FileOutputStream(fisierDestinatie)
+            pdfDocument.writeTo(outputStream)
+            outputStream.close()
+            pdfDocument.close()
+
+            val uriSecurizat = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", fisierDestinatie)
+
+            if (doarVizualizare) {
+                // Deschidere directă a fișierului PDF cu un vizualizator instalat (Google PDF, Drive, etc.)
+                val intentieVizualizare = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uriSecurizat, "application/pdf")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try {
+                    context.startActivity(intentieVizualizare)
+                    mesajStatus = "Fișa PDF a fost deschisă!"
+                } catch (e: Exception) {
+                    // Dacă nu există o aplicație implicită directă, afișăm chooser-ul de vizualizare
+                    val intentChooser = Intent.createChooser(intentieVizualizare, "Deschide fișa PDF cu:")
+                    intentChooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intentChooser)
+                    mesajStatus = "Fișa PDF a fost deschisă!"
+                }
+            } else {
+                // Distribuire / Partajare (WhatsApp, Mail, Print etc.)
+                val intentiePartajare = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, uriSecurizat)
+                    putExtra(Intent.EXTRA_SUBJECT, "Fișă Inventar: $utilizatorNume - $sectorNume")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(intentiePartajare, "Distribuie Fișa PDF"))
+                mesajStatus = "Fișa PDF este gata pentru partajare!"
+            }
+        } catch (e: Exception) {
+            mesajStatus = "Eroare la generare PDF: ${e.message}"
         }
-    ) { innerPadding ->
+    }
+
+    Scaffold { innerPadding ->
         LazyColumn(modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
                 Text(text = "Inventariere Ateliere 📦", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = Color(0xFF00838F))
-                Text("Verificare și ajustare stocuri per atelier și produs", fontSize = 13.sp, color = Color.Gray)
+                Text("Verificare, ajustare stocuri și fișe inventar pe utilizator", fontSize = 13.sp, color = Color.Gray)
                 Divider(color = Color.LightGray.copy(alpha = 0.4f), modifier = Modifier.padding(top = 4.dp))
             }
 
+            // Selector Tab-uri: "STOCURI & AJUSTARE" vs "FIȘĂ INVENTAR / PDF"
             item {
-                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F5F9))) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(text = "🔍 FILTRE", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.DarkGray)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        
-                        // Filtru atelier
-                        Text(text = "Atelier:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = atelierSelectat == null, onClick = { atelierSelectat = null }, label = { Text("TOATE", fontSize = 10.sp) })
-                            FilterChip(selected = atelierSelectat == "Atelier0", onClick = { atelierSelectat = "Atelier0" }, label = { Text("Atelier0", fontSize = 10.sp) })
-                            FilterChip(selected = atelierSelectat == "Atelier1", onClick = { atelierSelectat = "Atelier1" }, label = { Text("Atelier1", fontSize = 10.sp) })
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = atelierSelectat == "Atelier2", onClick = { atelierSelectat = "Atelier2" }, label = { Text("Atelier2", fontSize = 10.sp) })
-                            FilterChip(selected = atelierSelectat == "Atelier3", onClick = { atelierSelectat = "Atelier3" }, label = { Text("Atelier3", fontSize = 10.sp) })
-                            FilterChip(selected = atelierSelectat == "Atelier4", onClick = { atelierSelectat = "Atelier4" }, label = { Text("Atelier4", fontSize = 10.sp) })
-                        }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { tabSelectat = "STOCURI" },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (tabSelectat == "STOCURI") Color(0xFF00838F) else Color(0xFFE0E0E0),
+                            contentColor = if (tabSelectat == "STOCURI") Color.White else Color.Black
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f).height(44.dp)
+                    ) {
+                        Text("📊 STOCURI ATELIERE", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Filtru model
-                        val modeleDisponibile = listaComenziActive.mapNotNull { it["modelNume"]?.toString() }.distinct()
-                        if (modeleDisponibile.isNotEmpty()) {
-                            Text(text = "Model:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            val jumatate = (modeleDisponibile.size + 1) / 2
-                            val primaJumatate = modeleDisponibile.take(jumatate)
-                            val aDouaJumatate = modeleDisponibile.drop(jumatate)
-                            
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = modelSelectat == null, onClick = { modelSelectat = null }, label = { Text("TOATE", fontSize = 10.sp) })
-                                primaJumatate.forEach { model ->
-                                    FilterChip(selected = modelSelectat == model, onClick = { modelSelectat = model }, label = { Text(model, fontSize = 10.sp) })
-                                }
-                            }
-                            if (aDouaJumatate.isNotEmpty()) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    aDouaJumatate.forEach { model ->
-                                        FilterChip(selected = modelSelectat == model, onClick = { modelSelectat = model }, label = { Text(model, fontSize = 10.sp) })
-                                    }
-                                }
-                            }
-                        }
+                    Button(
+                        onClick = { tabSelectat = "FISA_INVENTAR" },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (tabSelectat == "FISA_INVENTAR") Color(0xFFE65100) else Color(0xFFE0E0E0),
+                            contentColor = if (tabSelectat == "FISA_INVENTAR") Color.White else Color.Black
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f).height(44.dp)
+                    ) {
+                        Text("📄 FIȘĂ INVENTAR / PDF", fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
                 }
             }
@@ -211,34 +535,496 @@ fun InventariereScreen(
                 item { Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color(0xFF00838F)) } }
             }
 
-            // Afișare propuneri în așteptare pentru administrator
-            if (esteAdministrator) {
-                val propuneriInAsteptare = propuneriInventariere.filter { it["status"]?.toString() == "in_asteptare" }
-                if (propuneriInAsteptare.isNotEmpty()) {
-                    item {
-                        Text(text = "📋 Propuneri în așteptare (Confirmare Admin)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = Color(0xFFDC3545))
+            // ==================== TAB 1: STOCURI ATELIERE ====================
+            if (tabSelectat == "STOCURI") {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F5F9))) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(text = "🔍 FILTRE", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.DarkGray)
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Filtru atelier
+                            Text(text = "Atelier:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = atelierSelectat == null, onClick = { atelierSelectat = null }, label = { Text("TOATE", fontSize = 10.sp) })
+                                FilterChip(selected = atelierSelectat == "Atelier0", onClick = { atelierSelectat = "Atelier0" }, label = { Text("Atelier0", fontSize = 10.sp) })
+                                FilterChip(selected = atelierSelectat == "Atelier1", onClick = { atelierSelectat = "Atelier1" }, label = { Text("Atelier1", fontSize = 10.sp) })
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = atelierSelectat == "Atelier2", onClick = { atelierSelectat = "Atelier2" }, label = { Text("Atelier2", fontSize = 10.sp) })
+                                FilterChip(selected = atelierSelectat == "Atelier3", onClick = { atelierSelectat = "Atelier3" }, label = { Text("Atelier3", fontSize = 10.sp) })
+                                FilterChip(selected = atelierSelectat == "Atelier4", onClick = { atelierSelectat = "Atelier4" }, label = { Text("Atelier4", fontSize = 10.sp) })
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Filtru model
+                            val modeleDisponibile = listaComenziActive.mapNotNull { it["modelNume"]?.toString() }.distinct()
+                            if (modeleDisponibile.isNotEmpty()) {
+                                Text(text = "Model:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.height(4.dp))
+
+                                val toateOptiunile = listOf(null) + modeleDisponibile
+                                val randuriDeDouaColoane = toateOptiunile.chunked(2)
+
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    randuriDeDouaColoane.forEach { elementePeRand ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            elementePeRand.forEach { model ->
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    FilterChip(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        selected = modelSelectat == model,
+                                                        onClick = { modelSelectat = model },
+                                                        label = {
+                                                            Text(
+                                                                text = model ?: "TOATE",
+                                                                fontSize = 10.sp,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    )
+                                                }
+                                            }
+
+                                            if (elementePeRand.size == 1) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    items(propuneriInAsteptare) { propunere ->
-                        PropunereInventariereCard(propunere, firestore, onConfirm = {
-                            mesajStatus = "Propunere confirmată! Stocurile au fost actualizate."
-                        }, onReject = {
-                            mesajStatus = "Propunere respinsă."
-                        })
+                }
+
+                // Afișare propuneri în așteptare pentru administrator
+                if (esteAdministrator) {
+                    val propuneriInAsteptare = propuneriInventariere.filter { it["status"]?.toString() == "in_asteptare" }
+                    if (propuneriInAsteptare.isNotEmpty()) {
+                        item {
+                            Text(text = "📋 Propuneri în așteptare (Confirmare Admin)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = Color(0xFFDC3545))
+                        }
+                        items(propuneriInAsteptare) { propunere ->
+                            PropunereInventariereCard(propunere, firestore, onConfirm = {
+                                mesajStatus = "Propunere confirmată! Stocurile au fost actualizate."
+                            }, onReject = {
+                                mesajStatus = "Propunere respinsă."
+                            })
+                        }
                     }
+                }
+
+                // Afișare stocuri teoretice vs reale
+                item {
+                    Text(text = "📊 Stocuri per Atelier și Produs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+                }
+
+                if (stocuriFiltrate.isEmpty()) {
+                    item { Text(text = "Nu sunt date de afișat pentru filtrele selectate.", fontSize = 13.sp, color = Color.Gray) }
+                }
+
+                items(stocuriFiltrate) { stoc ->
+                    StocInventariereCard(stoc, usernameCurent, esteAdministrator, esteDoarCitire, firestore) { mesajStatus = it }
                 }
             }
 
-            // Afișare stocuri teoretice vs reale
-            item {
-                Text(text = "📊 Stocuri per Atelier și Produs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
-            }
+            // ==================== TAB 2: FIȘĂ INVENTAR / PDF ====================
+            if (tabSelectat == "FISA_INVENTAR") {
+                // Extragem utilizatorii unici care au trimis propuneri de inventar
+                val totiUtilizatoriiCuPropuneri = propuneriInventariere.mapNotNull { it["propusDe"]?.toString()?.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
 
-            if (stocuriFiltrate.isEmpty()) {
-                item { Text(text = "Nu sunt date de afișat pentru filtrele selectate.", fontSize = 13.sp, color = Color.Gray) }
-            }
+                item {
+                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1))) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(text = "📋 CONFIGURARE FIȘĂ DE INVENTARIERE", fontWeight = FontWeight.Black, fontSize = 13.sp, color = Color(0xFFE65100))
+                            Spacer(modifier = Modifier.height(8.dp))
 
-            items(stocuriFiltrate) { stoc ->
-                StocInventariereCard(stoc, usernameCurent, esteAdministrator, firestore) { mesajStatus = it }
+                            // Dacă utilizatorul este Admin, poate alege fișa oricărui utilizator
+                            if (esteAdministrator) {
+                                Text(text = "Selectează Operatorul:", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    FilterChip(
+                                        selected = utilizatorFiltruSelectat == null,
+                                        onClick = { utilizatorFiltruSelectat = null },
+                                        label = { Text("TOȚI OPERATORII", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                                    )
+                                    FilterChip(
+                                        selected = utilizatorFiltruSelectat == usernameCurent,
+                                        onClick = { utilizatorFiltruSelectat = usernameCurent },
+                                        label = { Text("DOAR EU ($usernameCurent)", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                                    )
+                                }
+                                if (totiUtilizatoriiCuPropuneri.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    @OptIn(ExperimentalLayoutApi::class)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        totiUtilizatoriiCuPropuneri.forEach { uNume ->
+                                            FilterChip(
+                                                selected = utilizatorFiltruSelectat == uNume,
+                                                onClick = { utilizatorFiltruSelectat = uNume },
+                                                label = { Text(uNume, fontSize = 10.sp) }
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(text = "Operator curent: $usernameCurent", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.DarkGray)
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Filtru sector / atelier pentru fișă
+                            Text(text = "Selectează Sector / Atelier:", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FilterChip(selected = atelierSelectat == null, onClick = { atelierSelectat = null }, label = { Text("TOATE", fontSize = 10.sp) })
+                                FilterChip(selected = atelierSelectat == "Atelier0", onClick = { atelierSelectat = "Atelier0" }, label = { Text("Atelier0", fontSize = 10.sp) })
+                                FilterChip(selected = atelierSelectat == "Atelier1", onClick = { atelierSelectat = "Atelier1" }, label = { Text("Atelier1", fontSize = 10.sp) })
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FilterChip(selected = atelierSelectat == "Atelier2", onClick = { atelierSelectat = "Atelier2" }, label = { Text("Atelier2", fontSize = 10.sp) })
+                                FilterChip(selected = atelierSelectat == "Atelier3", onClick = { atelierSelectat = "Atelier3" }, label = { Text("Atelier3", fontSize = 10.sp) })
+                                FilterChip(selected = atelierSelectat == "Atelier4", onClick = { atelierSelectat = "Atelier4" }, label = { Text("Atelier4", fontSize = 10.sp) })
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Filtru Perioadă Timp: AZI, SĂPTĂMÂNĂ, LUNĂ, DATĂ EXACTĂ, TOATE
+                            Text(text = "Filtru Perioadă Timp:", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FilterChip(
+                                    selected = filtruTimpFisa == "TOATE",
+                                    onClick = { filtruTimpFisa = "TOATE" },
+
+                                    // 🎛️ CORECTARE MODIFIER: Scoatem weight(1f) și setăm limite fixe compacte
+                                    modifier = Modifier
+                                        .heightIn(min = 24.dp, max = 26.dp) // Grosime subțire (verticală)
+                                        .widthIn(min = 40.dp, max = 75.dp), // Lățime optimizată pentru cuvântul "TOATE"
+
+                                    label = {
+                                        Text(
+                                            text = "TOATE",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            // ✂️ Elimină padding-ul ascuns din jurul textului
+                                            style = TextStyle(
+                                                platformStyle = PlatformTextStyle(
+                                                    includeFontPadding = false
+                                                )
+                                            )
+                                        )
+                                    }
+                                )
+
+                                FilterChip(
+                                    selected = filtruTimpFisa == "SAPTAMANA",
+                                    onClick = { filtruTimpFisa = "SAPTAMANA" },
+
+                                    // 🎛️ CORECTARE MODIFIER: Înlocuim weight(1f) cu limite stricte pentru a-l îngusta
+                                    modifier = Modifier
+                                        .heightIn(min = 24.dp, max = 26.dp) // Păstrăm exact aceeași înălțime subțire ca la celelalte
+                                        .widthIn(min = 75.dp, max = 95.dp), // Lățime adaptată special pentru lungimea cuvântului "SĂPTĂMÂNĂ"
+
+                                    label = {
+                                        Text(
+                                            text = "SĂPTĂMÂNĂ",
+                                            fontSize = 12.sp, // Fontul tău compact de 9.sp este perfect aici
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            // ✂️ Elimină padding-ul vertical invizibil al fontului nativ
+                                            style = TextStyle(
+                                                platformStyle = PlatformTextStyle(
+                                                    includeFontPadding = false
+                                                )
+                                            )
+                                        )
+                                    }
+                                )
+                                FilterChip(
+                                    selected = filtruTimpFisa == "LUNA",
+                                    onClick = { filtruTimpFisa = "LUNA" },
+
+                                    // 🎛️ CORECTARE MODIFIER: Scoatem weight(1f) pentru a elimina lăbărțarea
+                                    modifier = Modifier
+                                        .heightIn(min = 24.dp, max = 26.dp) // Aceeași înălțime subțire ca la celelalte
+                                        .widthIn(min = 50.dp, max = 65.dp), // Lățime strânsă, perfectă pentru cuvântul "LUNĂ"
+
+                                    label = {
+                                        Text(
+                                            text = "LUNĂ",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            // ✂️ Elimină padding-ul vertical nativ pentru un aspect compact
+                                            style = TextStyle(
+                                                platformStyle = PlatformTextStyle(
+                                                    includeFontPadding = false
+                                                )
+                                            )
+                                        )
+                                    }
+                                )
+                                FilterChip(
+                                    selected = filtruTimpFisa == "DATA_EXACTA",
+                                    onClick = {
+                                        val calSelector = Calendar.getInstance()
+                                        if (dataExactaSelectata.isNotEmpty()) {
+                                            try {
+                                                val parti = dataExactaSelectata.split(".")
+                                                if (parti.size == 3) {
+                                                    calSelector.set(Calendar.DAY_OF_MONTH, parti[0].toInt())
+                                                    calSelector.set(Calendar.MONTH, parti[1].toInt() - 1)
+                                                    calSelector.set(Calendar.YEAR, parti[2].toInt())
+                                                }
+                                            } catch (_: Exception) {}
+                                        }
+                                        DatePickerDialog(
+                                            context,
+                                            { _, an, luna, zi ->
+                                                dataExactaSelectata = String.format(Locale.getDefault(), "%02d.%02d.%04d", zi, luna + 1, an)
+                                                filtruTimpFisa = "DATA_EXACTA"
+                                            },
+                                            calSelector.get(Calendar.YEAR),
+                                            calSelector.get(Calendar.MONTH),
+                                            calSelector.get(Calendar.DAY_OF_MONTH)
+                                        ).show()
+                                    },
+
+                                    // 🎛️ CORECTARE MODIFIER: Scoatem weight(1.3f) și aplicăm limite fixe compacte
+                                    modifier = Modifier
+                                        .heightIn(min = 24.dp, max = 26.dp) // Aceeași înălțime fină ca la restul butoanelor
+                                        .widthIn(min = 90.dp, max = 115.dp), // Spațiu optimizat pentru formatul "📅 ZZ.LL.AAAA"
+
+                                    label = {
+                                        Text(
+                                            text = if (filtruTimpFisa == "DATA_EXACTA" && dataExactaSelectata.isNotEmpty()) "📅 $dataExactaSelectata" else "📅 ALEGE DATA",
+                                            fontSize = 12.sp, // Păstrăm fontul tău de 9.sp pentru a încapea perfect textul cu calendar
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            // ✂️ Elimină padding-ul invizibil pentru a centra textul perfect pe verticală
+                                            style = TextStyle(
+                                                platformStyle = PlatformTextStyle(
+                                                    includeFontPadding = false
+                                                )
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // Butoane PDF: Vizualizează vs Distribuie
+                            val targetUtilizator = if (esteAdministrator) (utilizatorFiltruSelectat ?: "TOȚI OPERATORII") else usernameCurent
+                            val targetSector = atelierSelectat ?: "TOATE SECTOARELE"
+
+                            val fusOrarRoPdf = TimeZone.getTimeZone("Europe/Bucharest")
+                            val calendarAcum = Calendar.getInstance(fusOrarRoPdf)
+                            val anCurent = calendarAcum.get(Calendar.YEAR)
+                            val ziAnCurent = calendarAcum.get(Calendar.DAY_OF_YEAR)
+                            val saptamanaCurenta = calendarAcum.get(Calendar.WEEK_OF_YEAR)
+                            val lunaCurenta = calendarAcum.get(Calendar.MONTH)
+
+                            val calElement = Calendar.getInstance(fusOrarRoPdf)
+
+                            val fisaFiltrata = propuneriInventariere.filter { prop ->
+                                val u = prop["propusDe"]?.toString() ?: ""
+                                val at = prop["atelier"]?.toString() ?: ""
+                                val ts = (prop["timestamp"] as? Long) ?: 0L
+                                calElement.timeInMillis = ts
+
+                                val potrivesteUser = if (esteAdministrator) {
+                                    utilizatorFiltruSelectat == null || u.equals(utilizatorFiltruSelectat, ignoreCase = true)
+                                } else {
+                                    u.equals(usernameCurent, ignoreCase = true)
+                                }
+
+                                val potrivesteAtelier = atelierSelectat == null || at.equals(atelierSelectat, ignoreCase = true)
+
+                                val potrivesteTimp = when (filtruTimpFisa) {
+                                    "AZI" -> calElement.get(Calendar.YEAR) == anCurent && calElement.get(Calendar.DAY_OF_YEAR) == ziAnCurent
+                                    "SAPTAMANA" -> calElement.get(Calendar.YEAR) == anCurent && calElement.get(Calendar.WEEK_OF_YEAR) == saptamanaCurenta
+                                    "LUNA" -> calElement.get(Calendar.YEAR) == anCurent && calElement.get(Calendar.MONTH) == lunaCurenta
+                                    "DATA_EXACTA" -> {
+                                        val dataElementStr = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).apply {
+                                            timeZone = fusOrarRoPdf
+                                        }.format(Date(ts))
+                                        dataExactaSelectata.isNotEmpty() && dataElementStr == dataExactaSelectata
+                                    }
+                                    else -> true
+                                }
+
+                                potrivesteUser && potrivesteAtelier && potrivesteTimp
+                            }
+
+                            val textPerioadaPdf = when (filtruTimpFisa) {
+                                "AZI" -> "Azi"
+                                "SAPTAMANA" -> "Săptămâna curentă"
+                                "LUNA" -> "Luna curentă"
+                                "DATA_EXACTA" -> dataExactaSelectata.ifEmpty { "Dată selectată" }
+                                else -> "Toate înregistrările"
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                // Buton 1: Deschide / Vizualizează direct PDF-ul
+                                Button(
+                                    onClick = {
+                                        genereazaFisaInventarierePdf(
+                                            utilizatorNume = targetUtilizator,
+                                            sectorNume = targetSector,
+                                            perioadaFiltruNume = textPerioadaPdf,
+                                            elementeInventar = fisaFiltrata,
+                                            doarVizualizare = true
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1.1f).height(46.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00838F)),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("👁️ VEZI PDF", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+
+                                // Buton 2: Distribuie / Trimite PDF-ul
+                                Button(
+                                    onClick = {
+                                        genereazaFisaInventarierePdf(
+                                            utilizatorNume = targetUtilizator,
+                                            sectorNume = targetSector,
+                                            perioadaFiltruNume = textPerioadaPdf,
+                                            elementeInventar = fisaFiltrata,
+                                            doarVizualizare = false
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1.3f).height(46.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("📤 TRIMITE PDF", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Lista de elemente inventariate din fișă
+                val userTargetFisa = if (esteAdministrator) (utilizatorFiltruSelectat ?: "TOȚI") else usernameCurent
+                val fusOrarRo = TimeZone.getTimeZone("Europe/Bucharest")
+                val calendarAcum = Calendar.getInstance(fusOrarRo)
+                val anCurent = calendarAcum.get(Calendar.YEAR)
+                val ziAnCurent = calendarAcum.get(Calendar.DAY_OF_YEAR)
+                val saptamanaCurenta = calendarAcum.get(Calendar.WEEK_OF_YEAR)
+                val lunaCurenta = calendarAcum.get(Calendar.MONTH)
+                val calElement = Calendar.getInstance(fusOrarRo)
+
+                val fisaCurentaVizualizare = propuneriInventariere.filter { prop ->
+                    val u = prop["propusDe"]?.toString() ?: ""
+                    val at = prop["atelier"]?.toString() ?: ""
+                    val ts = (prop["timestamp"] as? Long) ?: 0L
+                    calElement.timeInMillis = ts
+
+                    val potrivesteUser = if (esteAdministrator) {
+                        utilizatorFiltruSelectat == null || u.equals(utilizatorFiltruSelectat, ignoreCase = true)
+                    } else {
+                        u.equals(usernameCurent, ignoreCase = true)
+                    }
+                    val potrivesteAtelier = atelierSelectat == null || at.equals(atelierSelectat, ignoreCase = true)
+
+                    val potrivesteTimp = when (filtruTimpFisa) {
+                        "AZI" -> calElement.get(Calendar.YEAR) == anCurent && calElement.get(Calendar.DAY_OF_YEAR) == ziAnCurent
+                        "SAPTAMANA" -> calElement.get(Calendar.YEAR) == anCurent && calElement.get(Calendar.WEEK_OF_YEAR) == saptamanaCurenta
+                        "LUNA" -> calElement.get(Calendar.YEAR) == anCurent && calElement.get(Calendar.MONTH) == lunaCurenta
+                        "DATA_EXACTA" -> {
+                            val dataElementStr = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).apply {
+                                timeZone = fusOrarRo
+                            }.format(Date(ts))
+                            dataExactaSelectata.isNotEmpty() && dataElementStr == dataExactaSelectata
+                        }
+                        else -> true
+                    }
+
+                    potrivesteUser && potrivesteAtelier && potrivesteTimp
+                }
+
+                item {
+                    Text(
+                        text = "Elemente înregistrate în fișă ($userTargetFisa - ${atelierSelectat ?: "Toate Sectoarele"}):",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
+
+                if (fisaCurentaVizualizare.isEmpty()) {
+                    item {
+                        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F5F5))) {
+                            Text("Nu există piese inventariate pentru această selecție de operator și sector.", modifier = Modifier.padding(16.dp), color = Color.Gray, fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                items(fisaCurentaVizualizare) { prop ->
+                    val reperId = prop["reperId"]?.toString() ?: ""
+                    val denumire = prop["denumirePiesa"]?.toString() ?: reperId
+                    val atelier = prop["atelier"]?.toString() ?: ""
+                    val model = prop["modelNume"]?.toString() ?: ""
+                    val zona = prop["zona"]?.toString() ?: "General"
+                    val tip = prop["tipActiune"]?.toString() ?: "SETEAZA_TOTAL"
+                    val cant = (prop["cantitateGasitaInZona"] as? Number)?.toInt()
+                        ?: (prop["stocNou"] as? Number)?.toInt() ?: 0
+                    val propusDe = prop["propusDe"]?.toString() ?: "Unknown"
+                    val status = prop["status"]?.toString() ?: "in_asteptare"
+                    val ts = (prop["timestamp"] as? Long) ?: 0L
+                    val dataStr = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).apply {
+                        timeZone = TimeZone.getTimeZone("Europe/Bucharest")
+                    }.format(Date(ts))
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFFE0E0E0)),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = denumire, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(text = "$model | $atelier • Zonă: $zona", fontSize = 11.sp, color = Color.Gray)
+                                Text(text = "Înregistrat de: $propusDe • $dataStr", fontSize = 10.sp, color = Color.DarkGray)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = if (tip == "ADAUGA") "+$cant buc" else "$cant buc",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp,
+                                    color = if (tip == "ADAUGA") Color(0xFFE65100) else Color(0xFF00838F)
+                                )
+                                Text(
+                                    text = if (status == "confirmat") "✅ CONFIRMAT" else "⏳ ÎN AȘTEPTARE",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (status == "confirmat") Color(0xFF198754) else Color(0xFFDC3545)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -249,10 +1035,13 @@ fun StocInventariereCard(
     stoc: StocInventariere,
     username: String,
     esteAdmin: Boolean,
+    esteDoarCitire: Boolean,
     firestore: FirebaseFirestore,
     onMesajStatus: (String) -> Unit
 ) {
     var cantitatePropusa by remember { mutableStateOf("") }
+    var zonaLocatieText by remember { mutableStateOf("") }
+    var tipActiunePropusa by remember { mutableStateOf("ADAUGA") } // "ADAUGA" (adună la stoc) sau "SETEAZA_TOTAL" (stoc faptic total)
     var arataInput by remember { mutableStateOf(false) }
 
     Card(
@@ -267,37 +1056,116 @@ fun StocInventariereCard(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "Stoc fizic", fontSize = 15.sp, color = Color.Gray)
-                    Text(text = "${stoc.stocCurent} buc", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00838F))
-                }
+            // Am înlocuit Column cu Row pentru a le pune pe un singur rând
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically // Aliniază ambele texte perfect pe verticală
+            ) {
+                Text(
+                    text = "Stoc fizic: ", // Am adăugat ":" și un spațiu pentru aspect
+                    fontSize = 15.sp,
+                    color = Color.Gray
+                )
+
+                val esteNegativ = stoc.stocCurent < 0
+
+                Text(
+                    text = if (esteNegativ) "🚨 ${stoc.stocCurent} buc (NEGATIV)" else "${stoc.stocCurent} buc",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (esteNegativ) Color(0xFFDC3545) else Color(0xFF00838F)
+                )
+            }
+
+
             }
             if (arataInput) {
                 Spacer(modifier = Modifier.height(8.dp))
+
+                // Selector: Adaugă cantitate din această zonă vs Setează stocul total
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = tipActiunePropusa == "ADAUGA",
+                        onClick = { tipActiunePropusa = "ADAUGA" },
+                        modifier = Modifier.weight(1f),
+                        label = {
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Text("+ Adaugă zonă/palet", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    )
+                    FilterChip(
+                        selected = tipActiunePropusa == "SETEAZA_TOTAL",
+                        onClick = { tipActiunePropusa = "SETEAZA_TOTAL" },
+                        modifier = Modifier.weight(1f),
+                        label = {
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Text("= Stoc total absolut", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
                 OutlinedTextField(
-                    value = cantitatePropusa,
-                    onValueChange = { cantitatePropusa = it },
-                    label = { Text("Cantitate reală inventariată") },
+                    value = zonaLocatieText,
+                    onValueChange = { zonaLocatieText = it },
+                    label = { Text("Zonă / Palet / Observații (ex: Palet 2, Lângă mașină)") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                OutlinedTextField(
+                    value = cantitatePropusa,
+                    onValueChange = { cantitatePropusa = it },
+                    label = {
+                        Text(if (tipActiunePropusa == "ADAUGA") "Cantitate găsită în această zonă" else "Cantitate totală inventariată")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { arataInput = false }, modifier = Modifier.weight(1f)) { Text("Anulează", fontSize = 11.sp) }
+                    OutlinedButton(
+                        onClick = {
+                            arataInput = false
+                            cantitatePropusa = ""
+                            zonaLocatieText = ""
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Anulează", fontSize = 11.sp) }
+
                     Button(
                         onClick = {
-                            val cantitate = cantitatePropusa.toIntOrNull()
-                            if (cantitate != null) {
+                            val cantitate = cantitatePropusa.trim().toIntOrNull()
+                            if (cantitate != null && cantitate >= 0) {
+                                val zonaCurata = zonaLocatieText.trim().ifEmpty { "Zonă nespecificată" }
+                                val stocCalculatNou = if (tipActiunePropusa == "ADAUGA") {
+                                    stoc.stocCurent + cantitate
+                                } else {
+                                    cantitate
+                                }
+
                                 val propunere = mapOf(
                                     "reperId" to stoc.reperId,
                                     "denumirePiesa" to stoc.denumirePiesa,
                                     "atelier" to stoc.atelier,
                                     "modelNume" to stoc.modelNume,
+                                    "zona" to zonaCurata,
+                                    "tipActiune" to tipActiunePropusa, // "ADAUGA" sau "SETEAZA_TOTAL"
+                                    "cantitateGasitaInZona" to cantitate,
                                     "stocVechi" to stoc.stocCurent,
-                                    "stocNou" to cantitate,
+                                    "stocNou" to stocCalculatNou,
                                     "stocTeoretic" to stoc.stocTeoretic,
-                                    "diferenta" to (cantitate - stoc.stocCurent),
+                                    "diferenta" to (stocCalculatNou - stoc.stocCurent),
                                     "propusDe" to username,
                                     "timestamp" to System.currentTimeMillis(),
                                     "status" to "in_asteptare"
@@ -306,24 +1174,41 @@ fun StocInventariereCard(
                                     .addOnSuccessListener {
                                         arataInput = false
                                         cantitatePropusa = ""
-                                        onMesajStatus("Propunere trimisă spre aprobare!")
+                                        zonaLocatieText = ""
+                                        val mesaj = if (tipActiunePropusa == "ADAUGA") {
+                                            "Propunere înregistrată: $zonaCurata (+${cantitate} buc)!"
+                                        } else {
+                                            "Propunere stoc 0 / total înregistrată: $zonaCurata (${cantitate} buc)!"
+                                        }
+                                        onMesajStatus(mesaj)
                                     }
+                            } else {
+                                onMesajStatus("Introduceți o cantitate validă (0 sau mai mare)!")
                             }
                         },
                         modifier = Modifier.weight(1f)
                     ) { Text("Trimite Propunere", fontSize = 11.sp) }
                 }
-            } else {
+            } else if (!esteDoarCitire) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
                     onClick = { arataInput = true },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6C757D))
                 ) { Text("Propune Ajustare", fontSize = 11.sp) }
+            } else {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "👁️ Mod Doar Citire (Ajustările sunt blocate)",
+                    fontSize = 11.sp,
+                    color = Color.Gray,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
-}
+
 
 @Composable
 fun PropunereInventariereCard(
@@ -336,11 +1221,17 @@ fun PropunereInventariereCard(
     val denumire = propunere["denumirePiesa"]?.toString() ?: reperId
     val atelier = propunere["atelier"]?.toString() ?: ""
     val model = propunere["modelNume"]?.toString() ?: ""
+    val zona = propunere["zona"]?.toString() ?: "Zonă nespecificată"
+    val tipActiune = propunere["tipActiune"]?.toString() ?: "SETEAZA_TOTAL"
+    val cantitateGasita = (propunere["cantitateGasitaInZona"] as? Number)?.toInt()
+        ?: (propunere["stocNou"] as? Number)?.toInt() ?: 0
     val stocVechi = (propunere["stocVechi"] as? Long)?.toInt() ?: 0
     val stocNou = (propunere["stocNou"] as? Long)?.toInt() ?: 0
     val propusDe = propunere["propusDe"]?.toString() ?: "Unknown"
     val timestamp = (propunere["timestamp"] as? Long) ?: 0L
-    val dataFormatata = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(timestamp))
+    val dataFormatata = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).apply {
+        timeZone = TimeZone.getTimeZone("Europe/Bucharest")
+    }.format(Date(timestamp))
     val idDoc = propunere["idDoc"]?.toString() ?: ""
 
     Card(
@@ -352,18 +1243,35 @@ fun PropunereInventariereCard(
             Text(text = denumire, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Text(text = "$model | $atelier", fontSize = 11.sp, color = Color.Gray)
             Spacer(modifier = Modifier.height(4.dp))
+
+            // Badge zonă / palet raportat
+            Surface(
+                color = Color(0xFFFFE082),
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text(
+                    text = if (tipActiune == "ADAUGA") "📍 Zonă: $zona (+ $cantitateGasita buc)" else "📍 Zonă: $zona (Total: $cantitateGasita buc)",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF5D4037),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "Teoretic", fontSize = 10.sp, color = Color.Gray)
+                    Text(text = "Stoc Anterior", fontSize = 10.sp, color = Color.Gray)
                     Text(text = "$stocVechi buc", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "Propus", fontSize = 10.sp, color = Color.Gray)
-                    Text(text = "$stocNou buc", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00838F))
+                    Text(text = if (tipActiune == "ADAUGA") "Găsit în zonă" else "Propus Total", fontSize = 10.sp, color = Color.Gray)
+                    Text(text = "$cantitateGasita buc", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE65100))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "Diferență", fontSize = 10.sp, color = Color.Gray)
-                    Text(text = "${stocNou - stocVechi} buc", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(text = "Stoc Rezultat", fontSize = 10.sp, color = Color.Gray)
+                    Text(text = "$stocNou buc", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00838F))
                 }
             }
             Spacer(modifier = Modifier.height(4.dp))
@@ -372,20 +1280,116 @@ fun PropunereInventariereCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
-                        // Actualizează stocul
-                        val idDocStoc = "${reperId}_$atelier"
-                        firestore.collection("stocuri_faze").document(idDocStoc).get().addOnSuccessListener { doc ->
-                            if (doc.exists()) {
-                                firestore.collection("stocuri_faze").document(idDocStoc)
-                                    .set(mapOf("stocDisponibil" to stocNou.toLong()), SetOptions.merge())
+                        val idDocStocCuSufix = "${reperId}_$atelier"
+                        val docPropId = if (idDoc.isNotEmpty()) idDoc else reperId
+
+                        // Găsim toate propunerile confirmate recent pentru aceeași piesă și atelier (ex: din ultimele 24h)
+                        val limitaTimpSesiune = System.currentTimeMillis() - (24 * 60 * 60 * 1000L)
+
+                        firestore.collection("propuneri_inventariere")
+                            .whereEqualTo("reperId", reperId)
+                            .whereEqualTo("atelier", atelier)
+                            .whereEqualTo("status", "confirmat")
+                            .get()
+                            .addOnSuccessListener { querySnap ->
+                                // Calculăm totalul deja confirmat în sesiunea de inventar curentă
+                                val propuneriSesiune = querySnap.documents.filter { d ->
+                                    val t = (d.get("timestampConfirmare") as? Number)?.toLong()
+                                        ?: (d.get("timestamp") as? Number)?.toLong() ?: 0L
+                                    t >= limitaTimpSesiune && d.id != docPropId
+                                }
+
+                                val totalConfirmateAnterior = propuneriSesiune.sumOf { d ->
+                                    (d.get("cantitateGasitaInZona") as? Number)?.toInt() ?: 0
+                                }
+
+                                val stocDeSalvat = if (tipActiune == "ADAUGA") {
+                                    // Dacă este prima zonă aprobată din sesiune, pornește de la cantitatea acesteia (nu adună stocul vechi anterior)
+                                    // Dacă au fost deja aprobate alte zone (ex: Zona A = 10), se adună noua zonă (ex: Zona B = 2 -> Total = 12)
+                                    totalConfirmateAnterior + cantitateGasita
+                                } else {
+                                    stocNou
+                                }
+
+                                firestore.collection("stocuri_faze").document(idDocStocCuSufix)
+                                    .set(
+                                        mapOf(
+                                            "reperId" to reperId,
+                                            "denumirePiesa" to denumire,
+                                            "atelier" to atelier,
+                                            "faza" to "Faza ${atelier.replace("Atelier", "")} - Monitorizare",
+                                            "stocDisponibil" to stocDeSalvat.toLong()
+                                        ),
+                                        SetOptions.merge()
+                                    )
                                     .addOnSuccessListener {
-                                        // Marchează propunerea ca confirmată
-                                        firestore.collection("propuneri_inventariere").document(idDoc)
-                                            .set(mapOf("status" to "confirmat", "confirmatDe" to "Admin", "timestampConfirmare" to System.currentTimeMillis()), SetOptions.merge())
-                                            .addOnSuccessListener { onConfirm() }
+                                        if (reperId.isNotEmpty() && reperId != idDocStocCuSufix) {
+                                            firestore.collection("stocuri_faze").document(reperId).get().addOnSuccessListener { d2 ->
+                                                if (d2.exists()) {
+                                                    firestore.collection("stocuri_faze").document(reperId)
+                                                        .set(mapOf("stocDisponibil" to stocDeSalvat.toLong()), SetOptions.merge())
+                                                }
+                                            }
+                                        }
+
+                                        if (docPropId.isNotEmpty()) {
+                                            firestore.collection("propuneri_inventariere").document(docPropId)
+                                                .set(
+                                                    mapOf(
+                                                        "status" to "confirmat",
+                                                        "confirmatDe" to "Admin",
+                                                        "stocFinalAplicat" to stocDeSalvat,
+                                                        "timestampConfirmare" to System.currentTimeMillis()
+                                                    ),
+                                                    SetOptions.merge()
+                                                )
+                                                .addOnSuccessListener { onConfirm() }
+                                                .addOnFailureListener { onConfirm() }
+                                        } else {
+                                            onConfirm()
+                                        }
+                                    }
+                                    .addOnFailureListener {
+                                        if (docPropId.isNotEmpty()) {
+                                            firestore.collection("propuneri_inventariere").document(docPropId)
+                                                .set(
+                                                    mapOf(
+                                                        "status" to "confirmat",
+                                                        "confirmatDe" to "Admin",
+                                                        "timestampConfirmare" to System.currentTimeMillis()
+                                                    ),
+                                                    SetOptions.merge()
+                                                )
+                                                .addOnSuccessListener { onConfirm() }
+                                        }
                                     }
                             }
-                        }
+                            .addOnFailureListener {
+                                // Fallback direct dacă interogarea de sesiune dă eroare
+                                val stocDeSalvat = if (tipActiune == "ADAUGA") cantitateGasita else stocNou
+                                firestore.collection("stocuri_faze").document(idDocStocCuSufix)
+                                    .set(
+                                        mapOf(
+                                            "reperId" to reperId,
+                                            "denumirePiesa" to denumire,
+                                            "atelier" to atelier,
+                                            "stocDisponibil" to stocDeSalvat.toLong()
+                                        ),
+                                        SetOptions.merge()
+                                    )
+                                if (docPropId.isNotEmpty()) {
+                                    firestore.collection("propuneri_inventariere").document(docPropId)
+                                        .set(
+                                            mapOf(
+                                                "status" to "confirmat",
+                                                "confirmatDe" to "Admin",
+                                                "timestampConfirmare" to System.currentTimeMillis()
+                                            ),
+                                            SetOptions.merge()
+                                        )
+                                        .addOnSuccessListener { onConfirm() }
+                                }
+                            }
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF198754))

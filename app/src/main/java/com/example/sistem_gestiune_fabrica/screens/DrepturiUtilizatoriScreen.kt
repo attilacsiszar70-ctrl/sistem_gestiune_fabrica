@@ -71,21 +71,6 @@ fun DrepturiUtilizatoriScreen(
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.primary
                     )
-
-                    FilledTonalIconButton(
-                        onClick = onBackClick,
-                        modifier = Modifier.size(56.dp),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowBack,
-                            contentDescription = "Înapoi",
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
                 }
                 Text("Configurarea accesului securizat pe ferestre și ateliere", fontSize = 13.sp, color = Color.Gray)
                 Divider(color = Color.LightGray.copy(alpha = 0.4f), modifier = Modifier.padding(top = 4.dp))
@@ -149,13 +134,16 @@ fun DrepturiUtilizatoriScreen(
                                         "pin" to pinS,
                                         "functie" to functieS,
                                         "drepturiFerestre" to mapOf(
+                                            "doar_citire" to false,
                                             "administrare_drepturi" to false,
                                             "lansare_planuri" to false,
                                             "stocuri" to false,
                                             "retete_nomenclator" to false,
                                             "rapoarte_analiza" to false,
                                             "dashboard" to false,
-                                            "gestiune_cerneluri" to false
+                                            "gestiune_cerneluri" to false,
+                                            "gestiune_consumabile" to false,
+                                            "sarcini_maistri" to false
                                         ),
                                         "drepturiAteliere" to mapOf(
                                             "Atelier0" to false,
@@ -207,6 +195,7 @@ fun DrepturiUtilizatoriScreen(
             val drepturiFerestre = user["drepturiFerestre"] as? Map<*, *> ?: emptyMap<Any, Any>()
             val drepturiAteliere = user["drepturiAteliere"] as? Map<*, *> ?: emptyMap<Any, Any>()
 
+            val esteDoarCitire = drepturiFerestre["doar_citire"] == true || drepturiFerestre["doar_citire"]?.toString() == "true"
             val areReglareDrepturi = drepturiFerestre["administrare_drepturi"] == true || drepturiFerestre["administrare_drepturi"]?.toString() == "true"
             val areLansarePlanize = drepturiFerestre["lansare_planuri"] == true || drepturiFerestre["lansare_planuri"]?.toString() == "true"
             val areMonitorizareStocuri = drepturiFerestre["stocuri"] == true || drepturiFerestre["stocuri"]?.toString() == "true"
@@ -214,6 +203,8 @@ fun DrepturiUtilizatoriScreen(
             val areRaportareSaptamana = drepturiFerestre["rapoarte_analiza"] == true || drepturiFerestre["rapoarte_analiza"]?.toString() == "true"
             val areDashboardMastri = drepturiFerestre["dashboard"] == true || drepturiFerestre["dashboard"]?.toString() == "true"
             val areGestiuneCerneluri = drepturiFerestre["gestiune_cerneluri"] == true || drepturiFerestre["gestiune_cerneluri"]?.toString() == "true"
+            val areGestiuneConsumabile = drepturiFerestre["gestiune_consumabile"] == true || drepturiFerestre["gestiune_consumabile"]?.toString() == "true"
+            val areSarciniMaistri = drepturiFerestre["sarcini_maistri"] == true || drepturiFerestre["sarcini_maistri"]?.toString() == "true"
             val areAt0 = drepturiAteliere["Atelier0"] == true || drepturiAteliere["Atelier0"]?.toString() == "true"
             val areAt1 = drepturiAteliere["Atelier1"] == true || drepturiAteliere["Atelier1"]?.toString() == "true"
             val areAt2 = drepturiAteliere["Atelier2"] == true || drepturiAteliere["Atelier2"]?.toString() == "true"
@@ -231,6 +222,17 @@ fun DrepturiUtilizatoriScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(text = "🛡️ ACCES FERESTRE LOGISTICĂ ȘI MODULE MANAGEMENT:", fontSize = 12.sp, fontWeight = FontWeight.Black, color = Color.DarkGray)
                     Spacer(modifier = Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Checkbox(
+                            checked = esteDoarCitire,
+                            onCheckedChange = { b ->
+                                actualizeazaDreptInCloud(firestore, uIdDoc, "drepturiFerestre", "doar_citire", b) {
+                                    statusMesajText = if (b) "Cont setat pe DOAR CITIRE pentru $uNume! 👁️" else "Restricție doar citire eliminată pentru $uNume!"
+                                }
+                            }
+                        )
+                        Text("👁️ MOD DOAR CITIRE (Fără drept de raportare/modificare)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (esteDoarCitire) Color(0xFFE65100) else Color.Unspecified)
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Checkbox(checked = areReglareDrepturi, onCheckedChange = { b -> actualizeazaDreptInCloud(firestore, uIdDoc, "drepturiFerestre", "administrare_drepturi", b) { statusMesajText = "Drept salvat pentru $uNume! 🛡️" } })
                         Text("Reglare Drepturi Operatori", fontSize = 13.sp)
@@ -258,6 +260,14 @@ fun DrepturiUtilizatoriScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Checkbox(checked = areGestiuneCerneluri, onCheckedChange = { b -> actualizeazaDreptInCloud(firestore, uIdDoc, "drepturiFerestre", "gestiune_cerneluri", b) { statusMesajText = "Drept salvat pentru $uNume! 🎨" } })
                         Text("Gestiune Cerneluri Imprimare (Yellow/Magenta/Cyan/Black 🎨)", fontSize = 13.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Checkbox(checked = areGestiuneConsumabile, onCheckedChange = { b -> actualizeazaDreptInCloud(firestore, uIdDoc, "drepturiFerestre", "gestiune_consumabile", b) { statusMesajText = "Drept salvat pentru $uNume! 🧪" } })
+                        Text("Gestiune Consumabile & Auxiliare (Aracet, Lac, Feronerie 🧪)", fontSize = 13.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Checkbox(checked = areSarciniMaistri, onCheckedChange = { b -> actualizeazaDreptInCloud(firestore, uIdDoc, "drepturiFerestre", "sarcini_maistri", b) { statusMesajText = "Drept salvat pentru $uNume! 📋" } })
+                        Text("Sarcini Maiștri (Organizare & Repartizare 📋)", fontSize = 13.sp)
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     Divider(color = Color.LightGray.copy(alpha = 0.3f))

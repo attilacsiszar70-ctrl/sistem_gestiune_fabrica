@@ -109,25 +109,9 @@ fun NomenclatorBomScreen(
     ) {
         // --- 1. BARĂ TITLU ȘI NAVIGARE ---
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("Configurator Rețete", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("Definire structură piese și ateliere", fontSize = 12.sp, color = Color.Gray)
-                }
-                FilledTonalIconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.size(56.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Înapoi",
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+            Column {
+                Text("Configurator Rețete", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Definire structură piese și ateliere", fontSize = 12.sp, color = Color.Gray)
             }
         }
 
@@ -153,7 +137,7 @@ fun NomenclatorBomScreen(
                                 onClick = {
                                     if (nouModelNume.trim().isEmpty() || nouModelId.trim().isEmpty()) { statusMesajText = "Completați ambele câmpuri!"; return@Button }
                                     seIncarca = true
-                                    val structuraScaunNouMap = mapOf("modelId" to nouModelId.trim().lowercase(), "modelNume" to nouModelNume.trim(), "cantitateScaune" to 0, "stare" to "In Asteptare", "retetaBOM" to listOf<Any>())
+                                    val structuraScaunNouMap = mapOf("modelId" to nouModelId.trim().lowercase(), "modelNume" to nouModelNume.trim(), "cantitateScaune" to 0, "stare" to "In Asteptare", "retetaBOM" to listOf<Any>(), "stocSeparatPerProdus" to false)
                                     firestore.collection("comenzi_productie").document(nouModelId.trim().lowercase()).set(structuraScaunNouMap, SetOptions.merge())
                                         .addOnSuccessListener { seIncarca = false; extindeProdusNou = false; nouModelNume = ""; nouModelId = ""; statusMesajText = "Modelul nou a fost adăugat!" }
                                         .addOnFailureListener { seIncarca = false; statusMesajText = "Eroare rețea: Nu s-a putut crea produsul." }
@@ -171,6 +155,30 @@ fun NomenclatorBomScreen(
             Text("2. Selectați Modelul Sursă pentru Rețetă:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(4.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Checkbox pentru stoc separat per produs
+                modelSelectatPtReteta?.let { model ->
+                    val stocSeparatActiv = remember(model) { mutableStateOf((model["stocSeparatPerProdus"] as? Boolean) ?: false) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = stocSeparatActiv.value,
+                            onCheckedChange = { nouaValoare ->
+                                stocSeparatActiv.value = nouaValoare
+                                firestore.collection("comenzi_productie")
+                                    .document(model["idDoc"]?.toString() ?: "")
+                                    .set(mapOf("stocSeparatPerProdus" to nouaValoare), SetOptions.merge())
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Stoc separat per produs (trasabilitate strictă)",
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
+                    }
+                }
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -229,7 +237,7 @@ fun NomenclatorBomScreen(
                                         onClick = {
                                             if (clonatModelNume.trim().isEmpty() || clonatModelId.trim().isEmpty()) { statusMesajText = "Completați ambele câmpuri!"; return@Button }
                                             seIncarca = true
-                                            val structuraClonataMap = mapOf("modelId" to clonatModelId.trim().lowercase(), "modelNume" to clonatModelNume.trim(), "cantitateScaune" to 100, "stare" to "In Lucru", "retetaBOM" to retetaBOMDeCopiat)
+                                            val structuraClonataMap = mapOf("modelId" to clonatModelId.trim().lowercase(), "modelNume" to clonatModelNume.trim(), "cantitateScaune" to 100, "stare" to "In Lucru", "retetaBOM" to retetaBOMDeCopiat, "stocSeparatPerProdus" to false)
                                             firestore.collection("comenzi_productie").document(clonatModelId.trim().lowercase()).set(structuraClonataMap, SetOptions.merge())
                                                 .addOnSuccessListener { seIncarca = false; extindeClonare = false; clonatModelNume = ""; clonatModelId = ""; statusMesajText = "Modelul a fost clonat live!" }
                                                 .addOnFailureListener { seIncarca = false; statusMesajText = "Eroare rețea la clonare." }

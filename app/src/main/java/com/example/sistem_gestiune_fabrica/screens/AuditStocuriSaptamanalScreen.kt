@@ -66,8 +66,9 @@ fun AuditStocuriSaptamanalScreen(
     var ziSelectataFiltru by remember { mutableStateOf("TOATE ZILELE") }
     var utilizatorExtinsAcum by remember { mutableStateOf("") }
 
-    val formatData = remember { SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()) }
-    val formatOra = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+    val fusOrarRo = remember { java.util.TimeZone.getTimeZone("Europe/Bucharest") }
+    val formatData = remember { SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).apply { timeZone = fusOrarRo } }
+    val formatOra = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()).apply { timeZone = fusOrarRo } }
 
     LaunchedEffect(Unit) {
         firestore.collection("stocuri_faze").addSnapshotListener { snapshot, _ ->
@@ -159,12 +160,9 @@ fun AuditStocuriSaptamanalScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Text("Panou Trasabilitate PLIMOB 🔍", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
                     Text("Control extins pe zile, operatori și fișe tehnice", fontSize = 12.sp, color = Color.Gray)
-                }
-                FilledTonalIconButton(onClick = onBackClick, modifier = Modifier.size(50.dp)) {
-                    Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Înapoi")
                 }
             }
 

@@ -58,25 +58,9 @@ fun MonitorizareCapacitateScreen(
         // --- 1. BARĂ TITLU ȘI NAVIGARE PREMIUM ---
         item {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text(text = "Analiză Predictivă", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = Color(0xFF4A148C))
-                        Text(text = "Sistem live de calcul capacitate curentă", fontSize = 13.sp, color = Color.Gray)
-                    }
-                    FilledTonalIconButton(
-                        onClick = onBackClick,
-                        modifier = Modifier.size(56.dp),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowBack,
-                            contentDescription = "Înapoi",
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
+                Column {
+                    Text(text = "Analiză Predictivă", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = Color(0xFF4A148C))
+                    Text(text = "Sistem live de calcul capacitate curentă", fontSize = 13.sp, color = Color.Gray)
                 }
                 HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f), modifier = Modifier.padding(top = 4.dp))
             }
@@ -119,14 +103,14 @@ fun MonitorizareCapacitateScreen(
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     // Header Lot Unificat
-                    Box(modifier = Modifier.fillMaxWidth().background(Color(0xFFF3E5F5), RoundedCornerShape(8.dp)).padding(12.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().background(Color(0xFFF3E5F5), RoundedCornerShape(8.dp)).padding(8.dp)) {
                         Text(text = "PRODUS: ${modelNume.uppercase()}", fontWeight = FontWeight.Black, fontSize = 18.sp, color = Color(0xFF4A148C), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     }
 
                     Spacer(modifier = Modifier.height(20.dp))
 
                     // ================= PANEL 1: ATELIERUL 2 (MONTAJ AGREGATE) =================
-                    Text(text = "🛠️ SECTIA 2 • CAPACITATE MAXIMĂ ASAMBLARE AGREGATE:", fontSize = 13.sp, fontWeight = FontWeight.Black, color = Color(0xFF37474F))
+                    Text(text = "🛠️ ATELIER 2 • CAPACITATE MAXIMĂ ASAMBLARE AGREGATE:", fontSize = 13.sp, fontWeight = FontWeight.Black, color = Color(0xFF37474F))
                     Spacer(modifier = Modifier.height(8.dp))
 
                     if (subansambleAtelier2.isEmpty()) {

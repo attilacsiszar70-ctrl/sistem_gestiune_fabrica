@@ -120,8 +120,8 @@ fun GraficNormeConsumScreen(
     }
 
     // Parametru factor MP per scaun desfășurat (implicit 0.75 mp / scaun)
-    var factorMpPerScaunText by remember { mutableStateOf("0.75") }
-    val factorMpPerScaun = factorMpPerScaunText.replace(",", ".").toDoubleOrNull() ?: 0.75
+    var factorMpPerScaunText by remember { mutableStateOf("0.83432") }
+    val factorMpPerScaun = factorMpPerScaunText.replace(",", ".").toDoubleOrNull() ?: 0.83432
 
     // Mod de afișare pe grafic: "SCAUNE" (default) sau "MP"
     var modAfisajGrafic by remember { mutableStateOf("SCAUNE") } // "SCAUNE" sau "MP"
@@ -260,15 +260,6 @@ fun GraficNormeConsumScreen(
                         )
                     }
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Înapoi",
-                            tint = Color(0xFF00695C)
-                        )
-                    }
-                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.White
                 )
@@ -353,7 +344,7 @@ fun GraficNormeConsumScreen(
                                 FilterChip(
                                     selected = modAfisajGrafic == "SCAUNE",
                                     onClick = { modAfisajGrafic = "SCAUNE" },
-                                    label = { Text("🪑 SCAUNE (0.75 mp)", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                                    label = { Text("🪑 SCAUNE", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                                 )
                                 FilterChip(
                                     selected = modAfisajGrafic == "MP",
@@ -366,11 +357,14 @@ fun GraficNormeConsumScreen(
                             OutlinedTextField(
                                 value = factorMpPerScaunText,
                                 onValueChange = { factorMpPerScaunText = it },
-                                label = { Text("mp/scaun", fontSize = 9.sp) },
-                                modifier = Modifier.width(90.dp).height(50.dp),
+                                label = { Text("mp/scaun", fontSize = 10.sp) },
+                                // Schimbăm din label în placeholder pentru a câștiga spațiu pe verticală
+                                placeholder = { Text("mp/scaun", fontSize = 11.sp) },
+                                modifier = Modifier.width(90.dp).height(60.dp),
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                             )
+
                         }
                     }
                 }
@@ -586,10 +580,16 @@ fun GraficNormeConsumScreen(
                                             color = Color(0xFF2E7D32)
                                         )
                                         Text(
-                                            text = "Consum brut: %.2f mp (la 1 scaun = $factorMpPerScaun mp)".format(Locale.US, sapt.totalConsumCalculat),
+                                            text = "Consum brut: %.2f mp\n(la 1 scaun = %s mp)".format(
+                                                Locale.US,
+                                                sapt.totalConsumCalculat,
+                                                factorMpPerScaunText
+                                            ),
                                             fontSize = 10.sp,
-                                            color = Color.DarkGray
+                                            color = Color.DarkGray,
+                                            lineHeight = 14.sp // Opțional: controlează spațiul dintre cele două rânduri
                                         )
+
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text(
