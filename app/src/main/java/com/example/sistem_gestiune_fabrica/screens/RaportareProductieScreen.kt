@@ -172,13 +172,20 @@ fun RaportareProductieScreen(
                                 val atelierAsociatReperSub = compBom["atelierAsociat"]?.toString() ?: ""
                                 val destinatieSubansamblu = compBom["subansambluDestinatie"]?.toString() ?: ""
                                 val rIdSub = compBom["reperId"]?.toString() ?: ""
+                                val denumireSub = compBom["denumirePiesa"]?.toString() ?: ""
+                                val listaSub = (compBom["subansambleList"] as? List<*>)?.map { it.toString().trim() } ?: emptyList()
 
-                                // Verificăm dacă există reper din Atelier0 care merge spre acest reper sau spre Atelier3
+                                // Verificăm dacă reperul brut din Atelier0 corespunde strict reperului curent din Atelier3
                                 if (atelierAsociatReperSub == "Atelier0") {
+                                    val rIdSubCurat = rIdSub.lowercase().removeSuffix("_crud").removeSuffix("_brut").removeSuffix("_at0").removeSuffix("_bruta").trim()
+                                    val denSubCurata = denumireSub.lowercase().removeSuffix(" brut").removeSuffix(" bruta").removeSuffix(" crud").removeSuffix(" cruda").trim()
+
                                     val estePentruAcestReper = destinatieSubansamblu.equals(reperId, ignoreCase = true) ||
-                                        destinatieSubansamblu.replace(" ", "").equals("atelier3", ignoreCase = true) ||
-                                        destinatieSubansamblu.replace(" ", "").equals("vopsitorie", ignoreCase = true) ||
-                                        rIdSub == reperId
+                                        destinatieSubansamblu.equals(denumirePiesa, ignoreCase = true) ||
+                                        listaSub.any { it.equals(reperId, ignoreCase = true) || (it.isNotEmpty() && it.equals(denumirePiesa, ignoreCase = true)) } ||
+                                        rIdSub.equals(reperId, ignoreCase = true) ||
+                                        (rIdSubCurat.isNotEmpty() && reperId.lowercase().contains(rIdSubCurat)) ||
+                                        (denSubCurata.length >= 4 && denumirePiesa.lowercase().contains(denSubCurata))
 
                                     if (estePentruAcestReper) {
                                         val idDocStocAt0 = "${rIdSub}_Atelier0"
@@ -913,14 +920,10 @@ fun RaportareProductieScreen(
                                                         //    - sau dacă suntem în Atelier3 și destinația din At0 indică spre vopsitorie/atelier3
                                                         val estePiesaDinAt0PentruCurent = (atelierAsociatReperSub == "Atelier0") && (
                                                             destinatieSubansamblu.equals(piesa.reperId, ignoreCase = true) ||
-                                                            destinatieSubansamblu.replace(" ", "").equals(piesa.atelierAsociat, ignoreCase = true) ||
+                                                            destinatieSubansamblu.equals(piesa.denumirePiesa, ignoreCase = true) ||
+                                                            destinatiiPiesaList.any { it.equals(piesa.reperId, ignoreCase = true) || (it.isNotEmpty() && it.equals(piesa.denumirePiesa, ignoreCase = true)) } ||
                                                             (rIdSub == piesa.reperId && piesa.atelierAsociat != "Atelier0") ||
-                                                            (piesa.atelierAsociat == "Atelier3" && (
-                                                                destinatieSubansamblu.replace(" ", "").equals("atelier3", ignoreCase = true) ||
-                                                                destinatieSubansamblu.replace(" ", "").equals("vopsitorie", ignoreCase = true) ||
-                                                                destinatieSubansamblu.replace(" ", "").contains("atelier3", ignoreCase = true) ||
-                                                                destinatieSubansamblu.replace(" ", "").contains("vopsitorie", ignoreCase = true)
-                                                            ))
+                                                            (piesa.atelierAsociat != "Atelier3" && destinatieSubansamblu.replace(" ", "").equals(piesa.atelierAsociat, ignoreCase = true))
                                                         )
 
                                                         val trebuieScazutAcum = if (estePiesaDinAt0PentruCurent) {
@@ -934,16 +937,23 @@ fun RaportareProductieScreen(
                                                                 piesa.reperId.contains(rIdSub, ignoreCase = true)
                                                             ))
                                                         } else if (piesa.atelierAsociat == "Atelier3") {
-                                                            // În Atelier3 (vopsitorie) se consumă reperele din Atelier0 care au destinația spre vopsitorie/atelier3
-                                                            // SAU reperele din Atelier0 care au același reperId cu piesa curentă (flux consecutiv)
-                                                            // SAU reperul din Atelier3 conține numele reperului din Atelier0 (ex: rosentorp -> rosentorp_alb)
-                                                            val estePentruVopsitorie = destinatieSubansamblu.replace(" ", "").equals("atelier3", ignoreCase = true) ||
-                                                                destinatieSubansamblu.replace(" ", "").equals("vopsitorie", ignoreCase = true) ||
-                                                                destinatieSubansamblu.replace(" ", "").contains("atelier3", ignoreCase = true) ||
-                                                                destinatieSubansamblu.replace(" ", "").contains("vopsitorie", ignoreCase = true)
-                                                            val esteAcelasiReper = rIdSub == piesa.reperId
-                                                            val esteReperContinut = piesa.reperId.contains(rIdSub, ignoreCase = true)
-                                                            atelierAsociatReperSub == "Atelier0" && (estePentruVopsitorie || esteAcelasiReper || esteReperContinut)
+                                                            // În Atelier3 (vopsitorie) se consumă strict reperul brut din Atelier0 corespunzător:
+                                                            // - Reperul brut are destinația specificată chiar reperul vopsit (ID sau denumire)
+                                                            // - SAU au același reperId (flux direct)
+                                                            // - SAU reperId-ul vopsit conține reperId-ul brut din Atelier0 curățat de sufixe
+                                                            // - SAU denumirea reperului vopsit conține denumirea piesei brute
+                                                            val rIdSubCurat = rIdSub.lowercase().removeSuffix("_crud").removeSuffix("_brut").removeSuffix("_at0").removeSuffix("_bruta").trim()
+                                                            val denSubCurata = (compBom["denumirePiesa"]?.toString() ?: "").lowercase()
+                                                                .removeSuffix(" brut").removeSuffix(" bruta").removeSuffix(" crud").removeSuffix(" cruda").trim()
+
+                                                            val esteReperCorespondentAt3 = rIdSub.equals(piesa.reperId, ignoreCase = true) ||
+                                                                destinatieSubansamblu.equals(piesa.reperId, ignoreCase = true) ||
+                                                                destinatieSubansamblu.equals(piesa.denumirePiesa, ignoreCase = true) ||
+                                                                destinatiiPiesaList.any { it.equals(piesa.reperId, ignoreCase = true) || (it.isNotEmpty() && it.equals(piesa.denumirePiesa, ignoreCase = true)) } ||
+                                                                (rIdSubCurat.isNotEmpty() && piesa.reperId.lowercase().contains(rIdSubCurat)) ||
+                                                                (denSubCurata.length >= 4 && piesa.denumirePiesa.lowercase().contains(denSubCurata))
+
+                                                            atelierAsociatReperSub == "Atelier0" && esteReperCorespondentAt3
                                                         } else if (piesa.atelierAsociat == "Atelier4") {
                                                             // La ambalarea finală se consumă:
                                                             // - agregatele din Atelierul 2
@@ -1274,17 +1284,25 @@ fun RaportareProductieScreen(
                                                         destinatieSubansamblu.contains(fArticolId, ignoreCase = true)
                                                     )
 
+                                                    val rIdSubCurat = rIdSub.lowercase().removeSuffix("_crud").removeSuffix("_brut").removeSuffix("_at0").removeSuffix("_bruta").trim()
+                                                    val denSubCurata = (compBom["denumirePiesa"]?.toString() ?: "").lowercase()
+                                                        .removeSuffix(" brut").removeSuffix(" bruta").removeSuffix(" crud").removeSuffix(" cruda").trim()
+
+                                                    val esteReperCorespondentAt3 = (fAtelier == "Atelier3") && (atelierAsociatReperSub == "Atelier0") && (
+                                                        rIdSub.equals(fArticolId, ignoreCase = true) ||
+                                                        destinatieSubansamblu.equals(fArticolId, ignoreCase = true) ||
+                                                        destinatieSubansamblu.equals(fazaGasitaMatrice.denumirePiesa, ignoreCase = true) ||
+                                                        destinatiiPiesaList.any { it.equals(fArticolId, ignoreCase = true) || (it.isNotEmpty() && it.equals(fazaGasitaMatrice.denumirePiesa, ignoreCase = true)) } ||
+                                                        (rIdSubCurat.isNotEmpty() && fArticolId.lowercase().contains(rIdSubCurat)) ||
+                                                        (denSubCurata.length >= 4 && fazaGasitaMatrice.denumirePiesa.lowercase().contains(denSubCurata))
+                                                    )
+
                                                     val estePiesaDinAt0PentruCurent = (atelierAsociatReperSub == "Atelier0") && (
                                                         destinatieSubansamblu.equals(fArticolId, ignoreCase = true) ||
-                                                        destinatieSubansamblu.replace(" ", "").equals(fAtelier, ignoreCase = true) ||
+                                                        destinatieSubansamblu.equals(fazaGasitaMatrice.denumirePiesa, ignoreCase = true) ||
+                                                        destinatiiPiesaList.any { it.equals(fArticolId, ignoreCase = true) || (it.isNotEmpty() && it.equals(fazaGasitaMatrice.denumirePiesa, ignoreCase = true)) } ||
                                                         (rIdSub == fArticolId && fAtelier != "Atelier0") ||
-                                                        (fAtelier == "Atelier3" && (
-                                                            destinatieSubansamblu.replace(" ", "").equals("atelier3", ignoreCase = true) ||
-                                                            destinatieSubansamblu.replace(" ", "").equals("vopsitorie", ignoreCase = true) ||
-                                                            destinatieSubansamblu.replace(" ", "").contains("atelier3", ignoreCase = true) ||
-                                                            destinatieSubansamblu.replace(" ", "").contains("vopsitorie", ignoreCase = true) ||
-                                                            fArticolId.contains(rIdSub, ignoreCase = true)
-                                                        ))
+                                                        (fAtelier != "Atelier3" && destinatieSubansamblu.replace(" ", "").equals(fAtelier, ignoreCase = true))
                                                     )
 
                                                     val aFostScazut = when (fAtelier) {
@@ -1294,7 +1312,7 @@ fun RaportareProductieScreen(
                                                             destinatieSubansamblu.contains(fArticolId, ignoreCase = true) ||
                                                             fArticolId.contains(rIdSub, ignoreCase = true)
                                                         ))
-                                                        "Atelier3" -> estePiesaDinAt0PentruCurent
+                                                        "Atelier3" -> esteReperCorespondentAt3
                                                         "Atelier4" -> {
                                                             val destinațieCurată = destinatieSubansamblu.trim()
                                                             estePiesaDinAt0PentruCurent ||

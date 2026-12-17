@@ -20,9 +20,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import java.io.File
+import java.io.FileOutputStream
 import java.math.BigDecimal
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import android.content.Intent
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.Color as AndroidColor
+import android.graphics.pdf.PdfDocument
 
 private fun formateazaNumarFaraNotatieStiintifica(valoare: Any?): String {
     if (valoare == null) return ""
@@ -80,6 +92,334 @@ fun NomenclatorBomScreen(
 
     var statusMesajText by remember { mutableStateOf("") }
     var seIncarca by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    fun genereazaSiExportaHartaFluxPdf(model: Map<String, Any>) {
+        try {
+            val numeModel = model["modelNume"]?.toString() ?: "Scaun"
+            val idModel = model["modelId"]?.toString() ?: "model"
+            val stocSeparat = model["stocSeparatPerProdus"] as? Boolean ?: false
+            val reteta = (model["retetaBOM"] as? List<*>)?.mapNotNull { it as? Map<*, *> } ?: emptyList()
+            val totalRepere = reteta.size
+            val totalPieseScaun = reteta.sumOf { (it["cantitateNecesara"] as? Long)?.toInt() ?: (it["cantitateNecesara"] as? Int) ?: 1 }
+
+            val pdfDocument = PdfDocument()
+            val paintHeader = Paint().apply {
+                color = AndroidColor.rgb(13, 110, 253)
+                textSize = 17f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintAtelierTitlu = Paint().apply {
+                color = AndroidColor.rgb(33, 37, 41)
+                textSize = 12f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintText = Paint().apply {
+                color = AndroidColor.BLACK
+                textSize = 9f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                isAntiAlias = true
+            }
+            val paintTextBold = Paint().apply {
+                color = AndroidColor.BLACK
+                textSize = 9.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintSub = Paint().apply {
+                color = AndroidColor.GRAY
+                textSize = 8.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                isAntiAlias = true
+            }
+            val paintSubBold = Paint().apply {
+                color = AndroidColor.DKGRAY
+                textSize = 9f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintLinie = Paint().apply {
+                color = AndroidColor.LTGRAY
+                strokeWidth = 0.8f
+            }
+
+            var nrPagina = 1
+            var pageInfo = PdfDocument.PageInfo.Builder(595, 842, nrPagina).create()
+            var page = pdfDocument.startPage(pageInfo)
+            var canvas = page.canvas
+            var y = 45f
+
+            fun deseneazaAntet(estePrimaPagina: Boolean) {
+                canvas.drawText("FIȘĂ TEHNOLOGICĂ & CONFIGURAȚIE NOMENCLATOR BOM", 35f, y, paintHeader)
+                y += 18f
+                val dataAzi = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+                canvas.drawText("Produs: ${numeModel.uppercase()} (Cod ID: $idModel)  •  Data generării: $dataAzi", 35f, y, paintSub)
+                y += 10f
+                canvas.drawLine(35f, y, 560f, y, paintLinie)
+                y += 15f
+
+                if (estePrimaPagina) {
+                    // Secțiune Configurație Nomenclator & Regim Stoc
+                    val textRegimStoc = if (stocSeparat) {
+                        "[ACTIVAT] Stoc Separat per Produs (Trasabilitate Strictă per Model)"
+                    } else {
+                        "[DEZACTIVAT] Stoc Comun / Standard (Piesele brute/crude se cumulează la comun)"
+                    }
+                    val culoareRegim = if (stocSeparat) AndroidColor.rgb(13, 110, 253) else AndroidColor.rgb(230, 81, 0)
+                    val paintStocRegim = Paint().apply {
+                        color = culoareRegim
+                        textSize = 9.5f
+                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                        isAntiAlias = true
+                    }
+
+                    canvas.drawText("PARAMETRI CONFIGURARE NOMENCLATOR:", 35f, y, paintSubBold)
+                    y += 13f
+                    canvas.drawText("• Politică Stoc Magazie: ", 35f, y, paintTextBold)
+                    canvas.drawText(textRegimStoc, 145f, y, paintStocRegim)
+                    y += 13f
+                    canvas.drawText("• Sumar Structură BOM: $totalRepere repere definite  |  Total piese/unitate: $totalPieseScaun buc", 35f, y, paintText)
+                    y += 12f
+                    canvas.drawLine(35f, y, 560f, y, paintLinie)
+                    y += 18f
+                }
+            }
+
+            deseneazaAntet(estePrimaPagina = true)
+
+            val ordineAteliere = listOf("Atelier0", "Atelier1", "Atelier2", "Atelier3", "Atelier4")
+            val pieseGrupate = ordineAteliere.associateWith { at ->
+                reteta.filter { (it["atelierAsociat"]?.toString() ?: "Atelier1").equals(at, ignoreCase = true) }
+            }
+
+            val paintAtelierBanner = Paint().apply {
+                color = AndroidColor.rgb(235, 240, 250)
+                style = Paint.Style.FILL
+            }
+            val paintReperCardBg = Paint().apply {
+                color = AndroidColor.rgb(250, 250, 250)
+                style = Paint.Style.FILL
+            }
+            val paintBorder = Paint().apply {
+                color = AndroidColor.rgb(210, 215, 225)
+                strokeWidth = 0.8f
+                style = Paint.Style.STROKE
+            }
+            val paintBadgeComunBg = Paint().apply {
+                color = AndroidColor.rgb(255, 243, 224)
+                style = Paint.Style.FILL
+            }
+            val paintBadgeSeparatBg = Paint().apply {
+                color = AndroidColor.rgb(227, 242, 253)
+                style = Paint.Style.FILL
+            }
+            val paintBadgeComunText = Paint().apply {
+                color = AndroidColor.rgb(230, 81, 0)
+                textSize = 8f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintBadgeSeparatText = Paint().apply {
+                color = AndroidColor.rgb(13, 110, 253)
+                textSize = 8f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintReperTitlu = Paint().apply {
+                color = AndroidColor.rgb(20, 20, 20)
+                textSize = 10.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintEticheta = Paint().apply {
+                color = AndroidColor.rgb(90, 95, 105)
+                textSize = 8.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                isAntiAlias = true
+            }
+            val paintValoare = Paint().apply {
+                color = AndroidColor.rgb(35, 40, 45)
+                textSize = 8.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                isAntiAlias = true
+            }
+
+            ordreLoop@ for (at in ordineAteliere) {
+                val listaPieseAtelier = pieseGrupate[at] ?: emptyList()
+                if (listaPieseAtelier.isEmpty()) continue
+
+                if (y > 700f) {
+                    pdfDocument.finishPage(page)
+                    nrPagina++
+                    pageInfo = PdfDocument.PageInfo.Builder(595, 842, nrPagina).create()
+                    page = pdfDocument.startPage(pageInfo)
+                    canvas = page.canvas
+                    y = 45f
+                    deseneazaAntet(estePrimaPagina = false)
+                }
+
+                val etichetaAtelier = when (at) {
+                    "Atelier0" -> "ATELIER 0: DEBITARE & PRELUCRARE BRUTĂ (SEMIFABRICATE)"
+                    "Atelier1" -> "ATELIER 1: PRELUCRARE MECANICĂ & COMPONENTE FINISATE"
+                    "Atelier2" -> "ATELIER 2: ASAMBLARE SUBANSAMBLE & AGREGATE"
+                    "Atelier3" -> "ATELIER 3: FINISAJ & VOPSITORIE"
+                    "Atelier4" -> "ATELIER 4: AMBALARE FINALĂ & CONTROL CALITATE"
+                    else -> at.uppercase()
+                }
+
+                // Banner Atelier
+                canvas.drawRect(35f, y - 10f, 560f, y + 14f, paintAtelierBanner)
+                canvas.drawRect(35f, y - 10f, 560f, y + 14f, paintBorder)
+                canvas.drawText(etichetaAtelier, 42f, y + 6f, paintAtelierTitlu)
+                y += 24f
+
+                for ((idxPiesa, p) in listaPieseAtelier.withIndex()) {
+                    val cod = p["reperId"]?.toString() ?: "-"
+                    val denumire = p["denumirePiesa"]?.toString() ?: cod
+                    val buc = (p["cantitateNecesara"] as? Long)?.toInt() ?: (p["cantitateNecesara"] as? Int) ?: 1
+                    val fNorma = (p["normaConsum"] as? Number)?.toDouble() ?: 0.0
+
+                    // Faze
+                    val fazeList = (p["fazeList"] as? List<*>)?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+                    val fazeStr = if (fazeList.isNotEmpty()) {
+                        fazeList.mapIndexed { i, f -> "${i + 1}. $f" }.joinToString("  ➔  ")
+                    } else {
+                        val fz = p["fazaPrelucrare"]?.toString()?.trim() ?: ""
+                        if (fz.isNotEmpty()) fz else "Nespecificat"
+                    }
+
+                    // Subansamble & cantități
+                    val cantitatiSubMap = (p["cantitatiSubansamble"] as? Map<*, *>)?.mapNotNull { (k, v) ->
+                        val kStr = k?.toString()?.trim() ?: return@mapNotNull null
+                        val vInt = (v as? Long)?.toInt() ?: (v as? Int) ?: 1
+                        kStr to vInt
+                    }?.toMap() ?: emptyMap()
+
+                    val subansambleList = (p["subansambleList"] as? List<*>)?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+                    val subDestStr = if (cantitatiSubMap.isNotEmpty()) {
+                        cantitatiSubMap.entries.joinToString(", ") { "${it.key} (${it.value} buc/sub)" }
+                    } else if (subansambleList.isNotEmpty()) {
+                        subansambleList.joinToString(", ")
+                    } else {
+                        val sDest = p["subansambluDestinatie"]?.toString()?.trim() ?: ""
+                        if (sDest.isNotEmpty()) sDest else "Produs final / Direct în ambalaj"
+                    }
+
+                    // Consumabile & Auxiliare
+                    val consumabile = (p["consumabileList"] as? List<*>)?.mapNotNull { it as? Map<*, *> } ?: emptyList()
+
+                    // Identificator Stoc live
+                    val idDocStocCalculat = if (stocSeparat) "${cod}_${idModel}_$at" else "${cod}_$at"
+                    val tipStocText = if (stocSeparat) "STOC DEDICAT MODEL (ID Doc: $idDocStocCalculat)" else "STOC COMUN MULTI-PRODUS (ID Doc: $idDocStocCalculat)"
+
+                    // Estimare înălțime card pentru paginare curată
+                    var inaltimeCard = 64f
+                    if (fNorma > 0.0) inaltimeCard += 11f
+                    if (consumabile.isNotEmpty()) inaltimeCard += 13f
+
+                    if (y + inaltimeCard > 790f) {
+                        pdfDocument.finishPage(page)
+                        nrPagina++
+                        pageInfo = PdfDocument.PageInfo.Builder(595, 842, nrPagina).create()
+                        page = pdfDocument.startPage(pageInfo)
+                        canvas = page.canvas
+                        y = 45f
+                        deseneazaAntet(estePrimaPagina = false)
+                        canvas.drawRect(35f, y - 10f, 560f, y + 14f, paintAtelierBanner)
+                        canvas.drawRect(35f, y - 10f, 560f, y + 14f, paintBorder)
+                        canvas.drawText("$etichetaAtelier (continuare)", 42f, y + 6f, paintAtelierTitlu)
+                        y += 24f
+                    }
+
+                    val startYCard = y - 8f
+                    val endYCard = startYCard + inaltimeCard
+
+                    // Fundal și chenar per piesă
+                    canvas.drawRoundRect(35f, startYCard, 560f, endYCard, 4f, 4f, paintReperCardBg)
+                    canvas.drawRoundRect(35f, startYCard, 560f, endYCard, 4f, 4f, paintBorder)
+
+                    // Linia 1: Titlu Reper & Necesar per unitate
+                    val textTitluReper = "${idxPiesa + 1}. $denumire  [Cod: $cod]"
+                    canvas.drawText(textTitluReper, 42f, y + 4f, paintReperTitlu)
+
+                    val textNecesarUnitate = "Necesar: $buc buc / scaun"
+                    canvas.drawText(textNecesarUnitate, 440f, y + 4f, paintTextBold)
+                    y += 16f
+
+                    // Linia 2: Configurație Regim Stoc & ID Document Stoc
+                    canvas.drawText("Configurație Stoc:", 42f, y, paintEticheta)
+                    if (stocSeparat) {
+                        canvas.drawRect(125f, y - 9f, 550f, y + 3f, paintBadgeSeparatBg)
+                        canvas.drawText(tipStocText, 130f, y, paintBadgeSeparatText)
+                    } else {
+                        canvas.drawRect(125f, y - 9f, 550f, y + 3f, paintBadgeComunBg)
+                        canvas.drawText(tipStocText, 130f, y, paintBadgeComunText)
+                    }
+                    y += 13f
+
+                    // Linia 3: Fazele tehnologice configurate
+                    canvas.drawText("Faze Tehnologice:", 42f, y, paintEticheta)
+                    val fazeAfisat = if (fazeStr.length > 78) fazeStr.take(75) + "…" else fazeStr
+                    canvas.drawText(fazeAfisat, 125f, y, paintValoare)
+                    y += 13f
+
+                    // Linia 4: Destinație / Subansamblu
+                    canvas.drawText("Destinație / Sub.:", 42f, y, paintEticheta)
+                    val subDestAfisat = if (subDestStr.length > 78) subDestStr.take(75) + "…" else subDestStr
+                    canvas.drawText(subDestAfisat, 125f, y, paintValoare)
+                    y += 13f
+
+                    // Opțional: Normă consum
+                    if (fNorma > 0.0) {
+                        canvas.drawText("Normă Consum:", 42f, y, paintEticheta)
+                        canvas.drawText("${formateazaNumarFaraNotatieStiintifica(fNorma)} mp / săptămână", 125f, y, paintValoare)
+                        y += 11f
+                    }
+
+                    // Opțional: Consumabile asociate
+                    if (consumabile.isNotEmpty()) {
+                        canvas.drawText("Auxiliare / BOM:", 42f, y, paintEticheta)
+                        val auxText = consumabile.joinToString(", ") { c ->
+                            "${c["numeConsumabil"]} (${formateazaNumarFaraNotatieStiintifica(c["normaPerBuc"])} ${c["unitate"]}/buc)"
+                        }
+                        val auxAfisat = if (auxText.length > 78) auxText.take(75) + "…" else auxText
+                        canvas.drawText(auxAfisat, 125f, y, paintValoare)
+                        y += 13f
+                    }
+
+                    y += 10f // Spațiu între carduri
+                }
+                y += 10f // Spațiu între ateliere
+            }
+
+            // Footer pagina curenta
+            canvas.drawText("Sistem Gestiune Fabrică • Hartă flux tehnologic generată automat", 35f, 815f, paintSub)
+            canvas.drawText("Pagina $nrPagina", 520f, 815f, paintSub)
+            pdfDocument.finishPage(page)
+
+            val folderCache = File(context.cacheDir, "harti_flux").apply { if (!exists()) mkdirs() }
+            val fisierDest = File(folderCache, "Harta_Flux_${idModel}.pdf")
+            val outputStream = FileOutputStream(fisierDest)
+            pdfDocument.writeTo(outputStream)
+            outputStream.close()
+            pdfDocument.close()
+
+            val uriSecurizat = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", fisierDest)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uriSecurizat)
+                putExtra(Intent.EXTRA_SUBJECT, "Hartă Tehnologică Flux: $numeModel")
+                putExtra(Intent.EXTRA_TEXT, "Atașat harta fluxului tehnologic pe ateliere și faze pentru $numeModel.")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, "Deschide / Exportă Harta Flux PDF"))
+            statusMesajText = "Harta tehnologică PDF a fost generată cu succes!"
+        } catch (e: Exception) {
+            statusMesajText = "Eroare la generarea PDF: ${e.message}"
+        }
+    }
 
     LaunchedEffect(Unit) {
         firestore.collection("comenzi_productie").document("semifabricate_comune").get()
@@ -98,7 +438,15 @@ fun NomenclatorBomScreen(
 
         firestore.collection("comenzi_productie").addSnapshotListener { snapshot, _ ->
             if (snapshot != null) {
-                listaModeleScaune = snapshot.documents.map { (it.data ?: emptyMap<String, Any>()) + ("idDoc" to it.id) }
+                val listaNoua = snapshot.documents.map { (it.data ?: emptyMap<String, Any>()) + ("idDoc" to it.id) }
+                listaModeleScaune = listaNoua
+                modelSelectatPtReteta?.let { curent ->
+                    val idDocCurent = curent["idDoc"]?.toString()
+                    val gasit = listaNoua.find { it["idDoc"]?.toString() == idDocCurent }
+                    if (gasit != null) {
+                        modelSelectatPtReteta = gasit
+                    }
+                }
             }
         }
     }
@@ -155,30 +503,6 @@ fun NomenclatorBomScreen(
             Text("2. Selectați Modelul Sursă pentru Rețetă:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(4.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Checkbox pentru stoc separat per produs
-                modelSelectatPtReteta?.let { model ->
-                    val stocSeparatActiv = remember(model) { mutableStateOf((model["stocSeparatPerProdus"] as? Boolean) ?: false) }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = stocSeparatActiv.value,
-                            onCheckedChange = { nouaValoare ->
-                                stocSeparatActiv.value = nouaValoare
-                                firestore.collection("comenzi_productie")
-                                    .document(model["idDoc"]?.toString() ?: "")
-                                    .set(mapOf("stocSeparatPerProdus" to nouaValoare), SetOptions.merge())
-                            }
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Stoc separat per produs (trasabilitate strictă)",
-                            fontSize = 12.sp,
-                            color = Color.Gray
-                        )
-                    }
-                }
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -257,6 +581,16 @@ fun NomenclatorBomScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC3545)), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().height(42.dp), enabled = !seIncarca
                     ) { Text("🗑️ ȘTERGE DEFINITIV PRODUSUL SELECTAT", fontSize = 12.sp, fontWeight = FontWeight.Black) }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Button(
+                        onClick = { genereazaSiExportaHartaFluxPdf(modelActiv) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF198754)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                    ) {
+                        Text("📄 EXPORTĂ HARTĂ TEHNOLOGICĂ FLUX (PDF)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
                 }
             }
         }
@@ -267,7 +601,47 @@ fun NomenclatorBomScreen(
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(text = if (esteModEditarePiesa) "✏️ EDITARE REPER ÎN REȚETĂ" else "🧱 ADĂUGARE REPER NOU ÎN REȚETĂ", fontWeight = FontWeight.Black, color = if (esteModEditarePiesa) Color(0xFF0D6EFD) else MaterialTheme.colorScheme.primary, fontSize = 14.sp)
                         Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedTextField(value = IDReperText, onValueChange = { IDReperText = it }, label = { Text("ID Unic Reper") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !esteModEditarePiesa)
+                        OutlinedTextField(value = IDReperText, onValueChange = { IDReperText = it }, label = { Text("ID Unic Reper") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        // Bifa Stoc separat per produs (la nivel de model selectat)
+                        val docIdModelActiv = modelActiv["idDoc"]?.toString() ?: ""
+                        val esteStocSeparatActiv = (modelActiv["stocSeparatPerProdus"] as? Boolean) ?: false
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                val nouaValoare = !esteStocSeparatActiv
+                                if (docIdModelActiv.isNotEmpty()) {
+                                    val modelActualizat = modelActiv.toMutableMap()
+                                    modelActualizat["stocSeparatPerProdus"] = nouaValoare
+                                    modelSelectatPtReteta = modelActualizat
+                                    firestore.collection("comenzi_productie")
+                                        .document(docIdModelActiv)
+                                        .update("stocSeparatPerProdus", nouaValoare)
+                                }
+                            },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = esteStocSeparatActiv,
+                                onCheckedChange = { nouaValoare ->
+                                    if (docIdModelActiv.isNotEmpty()) {
+                                        val modelActualizat = modelActiv.toMutableMap()
+                                        modelActualizat["stocSeparatPerProdus"] = nouaValoare
+                                        modelSelectatPtReteta = modelActualizat
+                                        firestore.collection("comenzi_productie")
+                                            .document(docIdModelActiv)
+                                            .update("stocSeparatPerProdus", nouaValoare)
+                                    }
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Stoc separat per produs (trasabilitate strictă)",
+                                fontSize = 12.sp,
+                                color = if (esteStocSeparatActiv) Color(0xFF0D6EFD) else Color.DarkGray,
+                                fontWeight = if (esteStocSeparatActiv) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
                         Spacer(modifier = Modifier.height(10.dp))
                         OutlinedTextField(value = denumirePiesaText, onValueChange = { denumirePiesaText = it }, label = { Text("Denumire Piesă Comercială") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                         Spacer(modifier = Modifier.height(10.dp))
@@ -569,11 +943,45 @@ fun NomenclatorBomScreen(
             Card(modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFE5E5E5), RoundedCornerShape(10.dp)), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Row(modifier = Modifier.padding(14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = dNume, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        val stocSeparatModel = modelSelectatPtReteta?.get("stocSeparatPerProdus") as? Boolean ?: false
+                        val modelIdSelectat = modelSelectatPtReteta?.get("modelId")?.toString() ?: ""
+                        val idDocStocReper = if (stocSeparatModel && modelIdSelectat.isNotEmpty()) "${rId}_${modelIdSelectat}_$fAtelier" else "${rId}_$fAtelier"
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(text = dNume, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.weight(1f, fill = false))
+
+                            // Badge Tip Stoc
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (stocSeparatModel) Color(0xFFE3F2FD) else Color(0xFFFFF3E0),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, if (stocSeparatModel) Color(0xFF90CAF9) else Color(0xFFFFCC80))
+                            ) {
+                                Text(
+                                    text = if (stocSeparatModel) "🏷️ STOC SEPARAT" else "🪵 STOC COMUN",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (stocSeparatModel) Color(0xFF0D6EFD) else Color(0xFFE65100),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
                         val textSubInfo = if (fDestinatie.isNotEmpty()) " | Destinații: $fDestinatie" else ""
                         val textFazaInfo = if (fFaza.isNotEmpty()) " | Faze: $fFaza" else ""
                         val textNormaInfo = if (fNormaConsum > 0) " | Normă: ${formateazaNumarFaraNotatieStiintifica(fNormaConsum)} mp/săpt" else ""
                         Text(text = "Cod: $rId | Atelier: $fAtelier$textFazaInfo$textSubInfo$textNormaInfo | Necesar: $cQty buc", fontSize = 12.sp, color = Color.Gray)
+
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Depozit Doc ID: $idDocStocReper",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (stocSeparatModel) Color(0xFF0D6EFD) else Color(0xFFE65100)
+                        )
 
                         if (fConsumabileAfisare.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(4.dp))
