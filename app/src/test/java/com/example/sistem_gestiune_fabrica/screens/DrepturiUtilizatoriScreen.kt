@@ -63,7 +63,6 @@ fun DrepturiUtilizatoriScreen(firestore: FirebaseFirestore, onBackClick: () -> U
                     mutableStateMapOf<String, Boolean>().apply {
                         val map = currentUt["drepturiFerestre"] as? Map<*, *>
                         put("dashboard", map?.get("dashboard") as? Boolean ?: false)
-                        put("stocuri", map?.get("stocuri") as? Boolean ?: false)
                         put("retete_nomenclator", map?.get("retete_nomenclator") as? Boolean ?: false)
                         put("administrare_drepturi", map?.get("administrare_drepturi") as? Boolean ?: false)
                     }

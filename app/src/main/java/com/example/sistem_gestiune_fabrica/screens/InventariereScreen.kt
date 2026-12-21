@@ -60,6 +60,7 @@ fun InventariereScreen(
 ) {
     val usernameCurent = userData["username"]?.toString() ?: "unknown"
     val drepturiFerestre = (userData["drepturiFerestre"] as? Map<*, *>) ?: emptyMap<Any, Any>()
+    val drepturiAteliere = (userData["drepturiAteliere"] as? Map<*, *>) ?: emptyMap<Any, Any>()
     val esteDoarCitire = drepturiFerestre["doar_citire"] == true || drepturiFerestre["doar_citire"]?.toString() == "true"
     val functieUserText = userData["functie"]?.toString() ?: "Operator"
     val esteSefSauAdmin = functieUserText.uppercase().contains("ADMIN") || functieUserText.uppercase().contains("MAISTRU")
@@ -67,12 +68,21 @@ fun InventariereScreen(
             drepturiFerestre["administrare_drepturi"] == true ||
             drepturiFerestre["administrare_drepturi"]?.toString() == "true"
 
+    val ateliereDisponibile = listOf("Atelier0", "Atelier1", "Atelier2", "Atelier3", "Atelier4")
+    val atelierePermise = remember(drepturiAteliere, esteSefSauAdmin) {
+        ateliereDisponibile.filter {
+            esteSefSauAdmin || drepturiAteliere[it] == true || drepturiAteliere[it]?.toString() == "true"
+        }
+    }
+
     var listaComenziActive by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
     var listaStocuriFaze by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
     var istoricRaportariPersonale by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
     var propuneriInventariere by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
 
-    var atelierSelectat by remember { mutableStateOf<String?>(null) }
+    var atelierSelectat by remember {
+        mutableStateOf<String?>(if (esteSefSauAdmin) null else atelierePermise.firstOrNull())
+    }
     var modelSelectat by remember { mutableStateOf<String?>(null) }
     var utilizatorFiltruSelectat by remember { mutableStateOf<String?>(null) } // Filtru utilizator pentru Admin
     var filtruTimpFisa by remember { mutableStateOf("TOATE") } // "AZI", "SAPTAMANA", "LUNA", "DATA_EXACTA", "TOATE"
@@ -81,8 +91,6 @@ fun InventariereScreen(
     var seIncarca by remember { mutableStateOf(true) }
     var mesajStatus by remember { mutableStateOf("") }
     val context = LocalContext.current
-
-    val ateliereDisponibile = listOf("Atelier0", "Atelier1", "Atelier2", "Atelier3", "Atelier4")
 
     LaunchedEffect(Unit) {
         firestore.collection("comenzi_productie").addSnapshotListener { snapshot, _ ->
@@ -110,7 +118,7 @@ fun InventariereScreen(
         }
     }
 
-    val stocuriFiltrate = remember(listaComenziActive, listaStocuriFaze, istoricRaportariPersonale, atelierSelectat, modelSelectat) {
+    val stocuriFiltrate = remember(listaComenziActive, listaStocuriFaze, istoricRaportariPersonale, atelierSelectat, modelSelectat, atelierePermise, esteSefSauAdmin) {
         val lista = mutableListOf<StocInventariere>()
 
         listaComenziActive.forEach { comanda ->
@@ -128,7 +136,13 @@ fun InventariereScreen(
                     val denumirePiesa = comp["denumirePiesa"]?.toString() ?: reperId.uppercase()
                     val atelierPiesa = comp["atelierAsociat"]?.toString() ?: "Atelier1"
                     val cantitateNecesaraPerScaun = (comp["cantitateNecesara"] as? Long)?.toInt() ?: 1
-                    if (atelierSelectat != null && atelierPiesa != atelierSelectat) return@forEach
+
+                    // Filtrare pe atelierul selectat sau pe atelierele permise operatorului
+                    if (atelierSelectat != null) {
+                        if (atelierPiesa != atelierSelectat) return@forEach
+                    } else if (!esteSefSauAdmin) {
+                        if (!atelierePermise.contains(atelierPiesa)) return@forEach
+                    }
 
                     val idDocStoc = "${reperId}_$atelierPiesa"
                     val stocCurent = ((listaStocuriFaze.find { it["idDoc"] == idDocStoc }?.get("stocDisponibil") as? Long)?.toInt()
@@ -544,16 +558,20 @@ fun InventariereScreen(
                             Spacer(modifier = Modifier.height(8.dp))
 
                             // Filtru atelier
+                            val optiuniAteliereAfisate = if (esteSefSauAdmin) ateliereDisponibile else atelierePermise
                             Text(text = "Atelier:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = atelierSelectat == null, onClick = { atelierSelectat = null }, label = { Text("TOATE", fontSize = 10.sp) })
-                                FilterChip(selected = atelierSelectat == "Atelier0", onClick = { atelierSelectat = "Atelier0" }, label = { Text("Atelier0", fontSize = 10.sp) })
-                                FilterChip(selected = atelierSelectat == "Atelier1", onClick = { atelierSelectat = "Atelier1" }, label = { Text("Atelier1", fontSize = 10.sp) })
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = atelierSelectat == "Atelier2", onClick = { atelierSelectat = "Atelier2" }, label = { Text("Atelier2", fontSize = 10.sp) })
-                                FilterChip(selected = atelierSelectat == "Atelier3", onClick = { atelierSelectat = "Atelier3" }, label = { Text("Atelier3", fontSize = 10.sp) })
-                                FilterChip(selected = atelierSelectat == "Atelier4", onClick = { atelierSelectat = "Atelier4" }, label = { Text("Atelier4", fontSize = 10.sp) })
+                            
+                            val toateChipsAteliere = (if (esteSefSauAdmin || optiuniAteliereAfisate.size > 1) listOf(null) else emptyList()) + optiuniAteliereAfisate
+                            toateChipsAteliere.chunked(3).forEach { grup ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    grup.forEach { codAt ->
+                                        FilterChip(
+                                            selected = atelierSelectat == codAt,
+                                            onClick = { atelierSelectat = codAt },
+                                            label = { Text(codAt ?: "TOATE", fontSize = 10.sp) }
+                                        )
+                                    }
+                                }
                             }
 
                             Spacer(modifier = Modifier.height(8.dp))
@@ -683,17 +701,20 @@ fun InventariereScreen(
                             Spacer(modifier = Modifier.height(10.dp))
 
                             // Filtru sector / atelier pentru fișă
+                            val optiuniAteliereFisa = if (esteSefSauAdmin) ateliereDisponibile else atelierePermise
                             Text(text = "Selectează Sector / Atelier:", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FilterChip(selected = atelierSelectat == null, onClick = { atelierSelectat = null }, label = { Text("TOATE", fontSize = 10.sp) })
-                                FilterChip(selected = atelierSelectat == "Atelier0", onClick = { atelierSelectat = "Atelier0" }, label = { Text("Atelier0", fontSize = 10.sp) })
-                                FilterChip(selected = atelierSelectat == "Atelier1", onClick = { atelierSelectat = "Atelier1" }, label = { Text("Atelier1", fontSize = 10.sp) })
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FilterChip(selected = atelierSelectat == "Atelier2", onClick = { atelierSelectat = "Atelier2" }, label = { Text("Atelier2", fontSize = 10.sp) })
-                                FilterChip(selected = atelierSelectat == "Atelier3", onClick = { atelierSelectat = "Atelier3" }, label = { Text("Atelier3", fontSize = 10.sp) })
-                                FilterChip(selected = atelierSelectat == "Atelier4", onClick = { atelierSelectat = "Atelier4" }, label = { Text("Atelier4", fontSize = 10.sp) })
+                            val toateChipsAteliereFisa = (if (esteSefSauAdmin || optiuniAteliereFisa.size > 1) listOf(null) else emptyList()) + optiuniAteliereFisa
+                            toateChipsAteliereFisa.chunked(3).forEach { grup ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    grup.forEach { codAt ->
+                                        FilterChip(
+                                            selected = atelierSelectat == codAt,
+                                            onClick = { atelierSelectat = codAt },
+                                            label = { Text(codAt ?: "TOATE", fontSize = 10.sp) }
+                                        )
+                                    }
+                                }
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
@@ -851,7 +872,13 @@ fun InventariereScreen(
                                     u.equals(usernameCurent, ignoreCase = true)
                                 }
 
-                                val potrivesteAtelier = atelierSelectat == null || at.equals(atelierSelectat, ignoreCase = true)
+                                val potrivesteAtelier = if (atelierSelectat != null) {
+                                    at.equals(atelierSelectat, ignoreCase = true)
+                                } else if (!esteSefSauAdmin) {
+                                    atelierePermise.any { it.equals(at, ignoreCase = true) }
+                                } else {
+                                    true
+                                }
 
                                 val potrivesteTimp = when (filtruTimpFisa) {
                                     "AZI" -> calElement.get(Calendar.YEAR) == anCurent && calElement.get(Calendar.DAY_OF_YEAR) == ziAnCurent
@@ -942,7 +969,13 @@ fun InventariereScreen(
                     } else {
                         u.equals(usernameCurent, ignoreCase = true)
                     }
-                    val potrivesteAtelier = atelierSelectat == null || at.equals(atelierSelectat, ignoreCase = true)
+                    val potrivesteAtelier = if (atelierSelectat != null) {
+                        at.equals(atelierSelectat, ignoreCase = true)
+                    } else if (!esteSefSauAdmin) {
+                        atelierePermise.any { it.equals(at, ignoreCase = true) }
+                    } else {
+                        true
+                    }
 
                     val potrivesteTimp = when (filtruTimpFisa) {
                         "AZI" -> calElement.get(Calendar.YEAR) == anCurent && calElement.get(Calendar.DAY_OF_YEAR) == ziAnCurent
@@ -1168,19 +1201,36 @@ fun StocInventariereCard(
                                     "diferenta" to (stocCalculatNou - stoc.stocCurent),
                                     "propusDe" to username,
                                     "timestamp" to System.currentTimeMillis(),
-                                    "status" to "in_asteptare"
+                                    "status" to "confirmat",
+                                    "confirmatDe" to "$username (Direct)",
+                                    "timestampConfirmare" to System.currentTimeMillis(),
+                                    "stocFinalAplicat" to stocCalculatNou
                                 )
                                 firestore.collection("propuneri_inventariere").add(propunere)
                                     .addOnSuccessListener {
-                                        arataInput = false
-                                        cantitatePropusa = ""
-                                        zonaLocatieText = ""
-                                        val mesaj = if (tipActiunePropusa == "ADAUGA") {
-                                            "Propunere înregistrată: $zonaCurata (+${cantitate} buc)!"
-                                        } else {
-                                            "Propunere stoc 0 / total înregistrată: $zonaCurata (${cantitate} buc)!"
-                                        }
-                                        onMesajStatus(mesaj)
+                                        // Actualizăm stocul direct pe loc fără a mai trece prin coada de așteptare Admin
+                                        val idDocStocCuSufix = "${stoc.reperId}_${stoc.atelier}"
+
+                                        firestore.collection("stocuri_faze").document(idDocStocCuSufix)
+                                            .set(
+                                                mapOf(
+                                                    "reperId" to stoc.reperId,
+                                                    "denumirePiesa" to stoc.denumirePiesa,
+                                                    "atelier" to stoc.atelier,
+                                                    "faza" to "Faza ${stoc.atelier.replace("Atelier", "")} - Monitorizare",
+                                                    "stocDisponibil" to stocCalculatNou.toLong()
+                                                ),
+                                                SetOptions.merge()
+                                            )
+                                            .addOnSuccessListener {
+                                                if (stoc.reperId.isNotEmpty() && stoc.reperId != idDocStocCuSufix) {
+                                                    firestore.collection("stocuri_faze").document(stoc.reperId).set(mapOf("stocDisponibil" to stocCalculatNou.toLong()), SetOptions.merge())
+                                                }
+                                                arataInput = false
+                                                cantitatePropusa = ""
+                                                zonaLocatieText = ""
+                                                onMesajStatus("Stoc actualizat direct: $zonaCurata (${cantitate} buc)!")
+                                            }
                                     }
                             } else {
                                 onMesajStatus("Introduceți o cantitate validă (0 sau mai mare)!")

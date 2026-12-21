@@ -70,7 +70,7 @@ fun RaportareProductieScreen(
     val esteSefSauAdmin = functieUserText.uppercase().contains("ADMIN") || functieUserText.uppercase().contains("MAISTRU")
 
     val ateliereUtilizator = listOf("Atelier0", "Atelier1", "Atelier2", "Atelier3", "Atelier4").filter {
-        esteSefSauAdmin || drepturiAteliere[it] == true || drepturiAteliere[it]?.toString() == "true"
+        esteSefSauAdmin || esteDoarCitire || drepturiAteliere[it] == true || drepturiAteliere[it]?.toString() == "true"
     }
     var codAtelierSelectat by remember { mutableStateOf(atelierInitialCod) }
     var listaComenziActive by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
@@ -152,49 +152,25 @@ fun RaportareProductieScreen(
                             "${reperId}_$atelierPiesa"
                         }
 
-                        // Realizările se cumulează strict de la momentul lansării lotului curent
+                        // Realizările se cumulează strict de la momentul lansării lotului curent și per model
                         val realizatCumulatIstoric = istoricRaportariPersonale
                             .filter {
                                 it["articolId"]?.toString() == reperId &&
                                 it["atelier"]?.toString() == atelierPiesa &&
+                                (modelIdCurent.isEmpty() || it["modelId"]?.toString() == modelIdCurent || it["modelNumeScaun"]?.toString()?.equals(modelNumeScaun.split("(").first().trim(), ignoreCase = true) == true) &&
                                 ((it["timestamp"] as? Long) ?: 0L) >= timestampLansareComanda
                             }
                             .sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
 
-                        // Căutăm stocul cu sufixul atelierului, dacă nu găsim, încercăm fără sufix
-                        var stocFizicActualInDepozit = ((listaStocuriFaze.find { it["idDoc"] == idDocStoc }?.get("stocDisponibil") as? Long)?.toInt()
+                        // Căutăm stocul căutând după idDocStoc, reperId, sau variantele cu modelId
+                        val stocFizicActualInDepozit = ((listaStocuriFaze.find { it["idDoc"] == idDocStoc }?.get("stocDisponibil") as? Long)?.toInt()
+                            ?: (listaStocuriFaze.find { it["idDoc"] == "${reperId}_Atelier3" }?.get("stocDisponibil") as? Long)?.toInt()
+                            ?: (listaStocuriFaze.find { it["idDoc"] == "${reperId}_${modelIdCurent}_Atelier3" }?.get("stocDisponibil") as? Long)?.toInt()
                             ?: (listaStocuriFaze.find { it["idDoc"] == reperId }?.get("stocDisponibil") as? Long)?.toInt()) ?: 0
 
-                        // Pentru Atelier3 (vopsitorie), adăugăm și stocul din Atelier0 dacă reperul provine de acolo
-                        if (atelierPiesa == "Atelier3") {
-                            retetaBOM.forEach { nodBom ->
-                                val compBom = nodBom as? Map<*, *> ?: emptyMap<Any, Any>()
-                                val atelierAsociatReperSub = compBom["atelierAsociat"]?.toString() ?: ""
-                                val destinatieSubansamblu = compBom["subansambluDestinatie"]?.toString() ?: ""
-                                val rIdSub = compBom["reperId"]?.toString() ?: ""
-                                val denumireSub = compBom["denumirePiesa"]?.toString() ?: ""
-                                val listaSub = (compBom["subansambleList"] as? List<*>)?.map { it.toString().trim() } ?: emptyList()
-
-                                // Verificăm dacă reperul brut din Atelier0 corespunde strict reperului curent din Atelier3
-                                if (atelierAsociatReperSub == "Atelier0") {
-                                    val rIdSubCurat = rIdSub.lowercase().removeSuffix("_crud").removeSuffix("_brut").removeSuffix("_at0").removeSuffix("_bruta").trim()
-                                    val denSubCurata = denumireSub.lowercase().removeSuffix(" brut").removeSuffix(" bruta").removeSuffix(" crud").removeSuffix(" cruda").trim()
-
-                                    val estePentruAcestReper = destinatieSubansamblu.equals(reperId, ignoreCase = true) ||
-                                        destinatieSubansamblu.equals(denumirePiesa, ignoreCase = true) ||
-                                        listaSub.any { it.equals(reperId, ignoreCase = true) || (it.isNotEmpty() && it.equals(denumirePiesa, ignoreCase = true)) } ||
-                                        rIdSub.equals(reperId, ignoreCase = true) ||
-                                        (rIdSubCurat.isNotEmpty() && reperId.lowercase().contains(rIdSubCurat)) ||
-                                        (denSubCurata.length >= 4 && denumirePiesa.lowercase().contains(denSubCurata))
-
-                                    if (estePentruAcestReper) {
-                                        val idDocStocAt0 = "${rIdSub}_Atelier0"
-                                        val stocDinAt0 = (listaStocuriFaze.find { it["idDoc"] == idDocStocAt0 }?.get("stocDisponibil") as? Long)?.toInt() ?: 0
-                                        stocFizicActualInDepozit += stocDinAt0
-                                    }
-                                }
-                            }
-                        }
+                        // NOTĂ: Am eliminat adăugarea automată a stocului din Atelier 0 în Atelier 3,
+                        // astfel încât stocul de pe raft din Atelier 3 să reflecte exclusiv piesele raportate direct în Atelier 3,
+                        // fără a se amesteca sau a fi suprascris de stocurile brute din Atelier 0.
 
                         val ramas = (tintaTotalaPiesa - realizatCumulatIstoric).coerceAtLeast(0)
                         val procent = if (tintaTotalaPiesa > 0) (realizatCumulatIstoric.toFloat() / tintaTotalaPiesa * 100).coerceAtMost(100f) else 0f
@@ -722,7 +698,13 @@ fun RaportareProductieScreen(
                             }
                         }
 
-                        if (esteDoarCitire) {
+                        val areDreptRaportarePeAcestAtelier = esteSefSauAdmin || (
+                            drepturiAteliere[piesa.atelierAsociat] == true ||
+                            drepturiAteliere[piesa.atelierAsociat]?.toString() == "true" ||
+                            (piesa.atelierAsociat == "Atelier0" && (drepturiAteliere["AtelierO"] == true || drepturiAteliere["AtelierO"]?.toString() == "true"))
+                        )
+
+                        if (!areDreptRaportarePeAcestAtelier) {
                             Text(
                                 text = "👁️ Doar Citire",
                                 fontSize = 11.sp,
@@ -858,9 +840,8 @@ fun RaportareProductieScreen(
                                             "operator" to usernameCurent,
                                             "atelier" to piesa.atelierAsociat,
                                             "modelNumeScaun" to piesa.modelNume.split("(").first().trim(),
-                                            "timestamp" to System.currentTimeMillis(), // 💡 Pune o virgulă aici la sfârșitul rândului existent
-
-                                            // 💡 SOLUȚIE: Adaugă tu manual această linie nouă aici!
+                                            "modelId" to piesa.modelId,
+                                            "timestamp" to System.currentTimeMillis(),
                                             "perioada" to perioadaLunaStr
                                         )
                                         if (piesa.atelierAsociat == "Atelier0") {
@@ -872,19 +853,26 @@ fun RaportareProductieScreen(
                                                 val diferentaDepozit = if (esteModEditareRaport) (cantitateIntrodusa - cantitateRaportataAnterior) else cantitateIntrodusa
 // Actualizăm raftul magazinajului curent
                                                 // Căutăm documentul de stoc cu sufixul atelierului, dacă nu există, încercăm fără sufix
-                                                val idDocStocCuSufix = piesa.idDocStoc
-                                                firestore.collection("stocuri_faze").document(idDocStocCuSufix).get().addOnSuccessListener { dDoc ->
+                                                val idDocStocPreferat = piesa.idDocStoc
+                                                val idDocStocAlternativ = piesa.reperId
+
+                                                firestore.collection("stocuri_faze").document(idDocStocPreferat).get().addOnSuccessListener { dDoc ->
                                                     if (dDoc.exists()) {
                                                         val stocCurentFizic = dDoc.getLong("stocDisponibil") ?: 0
-                                                        firestore.collection("stocuri_faze").document(idDocStocCuSufix)
+                                                        firestore.collection("stocuri_faze").document(idDocStocPreferat)
                                                             .set(mapOf("stocDisponibil" to (stocCurentFizic + diferentaDepozit)), SetOptions.merge())
                                                     } else {
-                                                        // Încercăm fără sufixul atelierului
-                                                        val idDocStocFaraSufix = piesa.reperId
-                                                        firestore.collection("stocuri_faze").document(idDocStocFaraSufix).get().addOnSuccessListener { dDoc2 ->
-                                                            val stocCurentFizic = dDoc2.getLong("stocDisponibil") ?: 0
-                                                            firestore.collection("stocuri_faze").document(idDocStocFaraSufix)
-                                                                .set(mapOf("stocDisponibil" to (stocCurentFizic + diferentaDepozit)), SetOptions.merge())
+                                                        // Verificăm dacă există varianta alternativă fără sufix
+                                                        firestore.collection("stocuri_faze").document(idDocStocAlternativ).get().addOnSuccessListener { dDocAlt ->
+                                                            if (dDocAlt.exists()) {
+                                                                val stocCurentFizic = dDocAlt.getLong("stocDisponibil") ?: 0
+                                                                firestore.collection("stocuri_faze").document(idDocStocAlternativ)
+                                                                    .set(mapOf("stocDisponibil" to (stocCurentFizic + diferentaDepozit)), SetOptions.merge())
+                                                            } else {
+                                                                // Dacă niciuna nu există, creăm documentul preferat
+                                                                firestore.collection("stocuri_faze").document(idDocStocPreferat)
+                                                                    .set(mapOf("stocDisponibil" to diferentaDepozit), SetOptions.merge())
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -959,9 +947,11 @@ fun RaportareProductieScreen(
                                                             // - agregatele din Atelierul 2
                                                             // - cutiile/șezuturile din Atelierul 4 (fără destinație)
                                                             // - piesele din Atelierul 1 care merg direct în ambalaj (fără subansamblu intermediar)
+                                                            // - piesele din Atelierul 3 (vopsite/finisate) care merg direct în ambalaj (fără subansamblu intermediar)
                                                             atelierAsociatReperSub == "Atelier2" ||
                                                             (atelierAsociatReperSub == "Atelier4" && destinatieSubansamblu.isEmpty()) ||
-                                                            (atelierAsociatReperSub == "Atelier1" && destinatieSubansamblu.isEmpty() && listaSubansamble.isEmpty())
+                                                            (atelierAsociatReperSub == "Atelier1" && destinatieSubansamblu.isEmpty() && listaSubansamble.isEmpty()) ||
+                                                            (atelierAsociatReperSub == "Atelier3" && (destinatieSubansamblu.isEmpty() || destinatieSubansamblu.contains("ambalaj", ignoreCase = true) || destinatieSubansamblu.contains("direct", ignoreCase = true) || destinatieSubansamblu.contains("final", ignoreCase = true)))
                                                         } else {
                                                             false
                                                         }
@@ -978,7 +968,7 @@ fun RaportareProductieScreen(
                                                             val cantitateNecesaraTotala = (compBom["cantitateNecesara"] as? Long)?.toInt() ?: 1
                                                             val cantitatiSubansambleMap = (compBom["cantitatiSubansamble"] as? Map<*, *>) ?: emptyMap<Any, Any>()
 
-                                                            val deConsumat = if (piesa.atelierAsociat == "Atelier1" || atelierAsociatReperSub == "Atelier0") {
+                                                            val deConsumat = if (piesa.atelierAsociat == "Atelier1" || atelierAsociatReperSub == "Atelier0" || atelierAsociatReperSub == "Atelier3") {
                                                                 1
                                                             } else if (piesa.atelierAsociat == "Atelier2") {
                                                                 // Căutăm cheia corespunzătoare subansamblului curent în map-ul salvat din Nomenclator
@@ -1013,19 +1003,14 @@ fun RaportareProductieScreen(
                                                             val idDocSubFazaCuSufix = if (stocSeparatPerProdus && modelIdCurent.isNotEmpty()) {
                                                                 "${rIdSub}_${modelIdCurent}_$atelierAsociatReperSub"
                                                             } else {
-                                                                "${rIdSub}_$atelierAsociatReperSub"
+                                                                "${rIdSub}_${atelierAsociatReperSub}"
                                                             }
 
                                                             // Căutăm documentul de stoc cu sufixul atelierului, dacă nu există, încercăm fără sufix
                                                             firestore.collection("stocuri_faze").document(idDocSubFazaCuSufix).get().addOnSuccessListener { dSub ->
                                                                 if (dSub.exists()) {
                                                                     val stocSubCurent = dSub.getLong("stocDisponibil") ?: 0
-                                                                    // Dacă totalModificare este negativ (ștergere), adăugăm înapoi la stoc
-                                                                    val stocNou = if (totalModificare < 0) {
-                                                                        stocSubCurent + (-totalModificare)
-                                                                    } else {
-                                                                        stocSubCurent - totalModificare
-                                                                    }
+                                                                    val stocNou = stocSubCurent - totalModificare
                                                                     firestore.collection("stocuri_faze").document(idDocSubFazaCuSufix)
                                                                         .set(mapOf("stocDisponibil" to stocNou), SetOptions.merge())
                                                                 } else {
@@ -1033,12 +1018,7 @@ fun RaportareProductieScreen(
                                                                     val idDocSubFazaFaraSufix = rIdSub
                                                                     firestore.collection("stocuri_faze").document(idDocSubFazaFaraSufix).get().addOnSuccessListener { dSub2 ->
                                                                         val stocSubCurent = dSub2.getLong("stocDisponibil") ?: 0
-                                                                        // Dacă totalModificare este negativ (ștergere), adăugăm înapoi la stoc
-                                                                        val stocNou = if (totalModificare < 0) {
-                                                                            stocSubCurent + (-totalModificare)
-                                                                        } else {
-                                                                            stocSubCurent - totalModificare
-                                                                        }
+                                                                        val stocNou = stocSubCurent - totalModificare
                                                                         firestore.collection("stocuri_faze").document(idDocSubFazaFaraSufix)
                                                                             .set(mapOf("stocDisponibil" to stocNou), SetOptions.merge())
                                                                     }
@@ -1210,18 +1190,25 @@ fun RaportareProductieScreen(
                         Text(text = fDenumire, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text(text = "$textFazaDetalii | Cantitate: $fQty buc | Ora: $oraRaportareStr", fontSize = 12.sp, color = Color.DarkGray)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                val fazaGasitaMatrice = pieseTotalizateAfisate.find { it.reperId == fArticolId && it.atelierAsociat == fAtelier }
-                                if (fazaGasitaMatrice != null) {
-                                    piesaSelectataCheieUnique = "${fArticolId}_$fAtelier"
-                                    cantitateNouaText = fQty.toString()
-                                    if (fAtelier == "Atelier0") {
-                                        numarOrdineFaza = if (fNumarFaza > 0) fNumarFaza else 1
-                                        numeFazaSelectata = if (fNumeFaza.isNotEmpty()) fNumeFaza else "Frezare / Profilare"
-                                    }
-                                    esteModEditareRaport = true
+                    val areDreptPeAcestAtelierIstoric = esteSefSauAdmin || (
+                        drepturiAteliere[fAtelier] == true ||
+                        drepturiAteliere[fAtelier]?.toString() == "true" ||
+                        (fAtelier == "Atelier0" && (drepturiAteliere["AtelierO"] == true || drepturiAteliere["AtelierO"]?.toString() == "true"))
+                    )
+
+                    if (areDreptPeAcestAtelierIstoric) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val fazaGasitaMatrice = pieseTotalizateAfisate.find { it.reperId == fArticolId && it.atelierAsociat == fAtelier }
+                                    if (fazaGasitaMatrice != null) {
+                                        piesaSelectataCheieUnique = "${fArticolId}_$fAtelier"
+                                        cantitateNouaText = fQty.toString()
+                                        if (fAtelier == "Atelier0") {
+                                            numarOrdineFaza = if (fNumarFaza > 0) fNumarFaza else 1
+                                            numeFazaSelectata = if (fNumeFaza.isNotEmpty()) fNumeFaza else "Frezare / Profilare"
+                                        }
+                                        esteModEditareRaport = true
                                     idRaportEditat = fIdDoc
                                     cantitateRaportataAnterior = fQty
                                     mesajStatus = ""
@@ -1317,6 +1304,7 @@ fun RaportareProductieScreen(
                                                             val destinațieCurată = destinatieSubansamblu.trim()
                                                             estePiesaDinAt0PentruCurent ||
                                                             atelierAsociatReperSub == "Atelier2" ||
+                                                            atelierAsociatReperSub == "Atelier3" ||
                                                                     (atelierAsociatReperSub == "Atelier4" && destinațieCurată.isEmpty()) ||
                                                                     (atelierAsociatReperSub == "Atelier1" && destinațieCurată.isEmpty() && listaSubansamble.isEmpty())
                                                         }
@@ -1361,7 +1349,7 @@ fun RaportareProductieScreen(
                                                         val idDocSubFazaCuSufix = if (stocSeparatPerProdus && modelIdCurent.isNotEmpty()) {
                                                             "${rIdSub}_${modelIdCurent}_$atelierAsociatReperSub"
                                                         } else {
-                                                            "${rIdSub}_$atelierAsociatReperSub"
+                                                            "${rIdSub}_${atelierAsociatReperSub}"
                                                         }
 
                                                         // Căutăm documentul de stoc cu sufixul atelierului, dacă nu există, încercăm fără sufix
@@ -1434,3 +1422,4 @@ fun RaportareProductieScreen(
         }
         }
     }
+}

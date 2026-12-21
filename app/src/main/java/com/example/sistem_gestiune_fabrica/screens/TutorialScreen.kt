@@ -33,7 +33,6 @@ fun TutorialScreen(
     
     val areDreptAdmin = drepturiFerestre["administrare_drepturi"] as? Boolean ?: false
     val areDreptPlanuri = drepturiFerestre["lansare_planuri"] as? Boolean ?: false
-    val areDreptStocuri = drepturiFerestre["stocuri"] as? Boolean ?: false
     val areDreptNomenclator = drepturiFerestre["retete_nomenclator"] as? Boolean ?: false
     val areDreptRapoarte = drepturiFerestre["rapoarte_analiza"] as? Boolean ?: false
     val areDreptDashboard = drepturiFerestre["dashboard"] as? Boolean ?: false
@@ -146,26 +145,6 @@ fun TutorialScreen(
                 )
             }
             
-            // Stocuri
-            if (areDreptStocuri) {
-                CardInstructiuni(
-                    titlu = "📦 GESTIUNE STOCURI",
-                    icon = "📦",
-                    culoare = Color(0xFF388E3C),
-                    instructiuni = listOf(
-                        "Accesați secțiunea 'Gestiune Stocuri' din meniul principal",
-                        "Puteți vedea stocul curent pentru toate componentele din fabrică",
-                        "Adăugați stoc folosind butonul '+' și introducând cantitatea",
-                        "Scădeți stocul folosind butonul '-' pentru ieșiri sau consum",
-                        "Stocul este actualizat în timp real pentru toate atelierele",
-                        "Puteți filtra componentele după atelier sau categorie",
-                        "Sistemul avertizează când stocul este sub nivelul critic",
-                        "Puteți vedea istoricul mișcărilor de stoc pentru fiecare componentă",
-                        "Stocurile sunt sincronizate cu raportările de producție"
-                    )
-                )
-            }
-            
             // Nomenclator/Rețete
             if (areDreptNomenclator) {
                 CardInstructiuni(
@@ -267,7 +246,7 @@ fun TutorialScreen(
             }
             
             // Card general pentru utilizatori fără drepturi specifice
-            if (!areDreptPlanuri && !areDreptStocuri && !areDreptNomenclator && !areDreptRapoarte && !areDreptDashboard && !areDreptGatuiri && !areDreptCerneluri && !areDreptAdmin && !areAccesOriceAtelier) {
+            if (!areDreptPlanuri && !areDreptNomenclator && !areDreptRapoarte && !areDreptDashboard && !areDreptGatuiri && !areDreptCerneluri && !areDreptAdmin && !areAccesOriceAtelier) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),

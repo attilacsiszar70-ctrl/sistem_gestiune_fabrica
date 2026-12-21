@@ -425,7 +425,6 @@ class MainActivity : ComponentActivity() {
                     val (proAt4, stocAt4) = calculeazaDateAtelier("Atelier4")
                     val drepturiObiectBrut = dateUtilizatorLogat["drepturiFerestre"]
                     val drepturiFerestre = if (drepturiObiectBrut is Map<*, *>) { drepturiObiectBrut.mapKeys { it.key.toString() }.mapValues { it.value } } else emptyMap<String, Any>()
-                    val areDreptStocuri = drepturiFerestre["stocuri"] as? Boolean ?: false
                     val areDreptAdmin = drepturiFerestre["administrare_drepturi"] as? Boolean ?: false
                     val areDreptPlanuri = drepturiFerestre["lansare_planuri"] as? Boolean ?: false
                     val areDreptNomenclator = drepturiFerestre["retete_nomenclator"] as? Boolean ?: false
@@ -602,7 +601,7 @@ class MainActivity : ComponentActivity() {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(checked = tineMinteBifa, onCheckedChange = { tineMinteBifa = it })
-                                    Text("Ține-mă minte pe această tabletă", fontSize = 14.sp)
+                                    Text("Ține-mă minte", fontSize = 14.sp)
                                 }
                                 var seIncarcaLogin by remember { mutableStateOf(false) }
                                 var eroareLogin by remember { mutableStateOf("") }
@@ -992,11 +991,12 @@ class MainActivity : ComponentActivity() {
                                     val drepturiAteliereUtilizator = if (drepturiSectoareBrut is Map<*, *>) { drepturiSectoareBrut.mapKeys { it.key.toString() }.mapValues { it.value } } else emptyMap<String, Any>()
                                     val functieUserText = dateUtilizatorLogat["functie"]?.toString() ?: "Operator"
                                     val esteSefSauAdmin = functieUserText.uppercase().contains("ADMIN") || functieUserText.uppercase().contains("MAISTRU")
-                                    val accesAt0 = esteSefSauAdmin || (drepturiAteliereUtilizator["Atelier0"] == true || drepturiAteliereUtilizator["Atelier0"]?.toString() == "true")
-                                    val accesAt1 = esteSefSauAdmin || (drepturiAteliereUtilizator["Atelier1"] == true || drepturiAteliereUtilizator["Atelier1"]?.toString() == "true")
-                                    val accesAt2 = esteSefSauAdmin || (drepturiAteliereUtilizator["Atelier2"] == true || drepturiAteliereUtilizator["Atelier2"]?.toString() == "true")
-                                    val accesAt3 = esteSefSauAdmin || (drepturiAteliereUtilizator["Atelier3"] == true || drepturiAteliereUtilizator["Atelier3"]?.toString() == "true")
-                                    val accesAt4 = esteSefSauAdmin || (drepturiAteliereUtilizator["Atelier4"] == true || drepturiAteliereUtilizator["Atelier4"]?.toString() == "true")
+                                    val esteDoarCitire = drepturiFerestre["doar_citire"] == true || drepturiFerestre["doar_citire"]?.toString() == "true"
+                                    val accesAt0 = esteSefSauAdmin || esteDoarCitire || (drepturiAteliereUtilizator["Atelier0"] == true || drepturiAteliereUtilizator["Atelier0"]?.toString() == "true")
+                                    val accesAt1 = esteSefSauAdmin || esteDoarCitire || (drepturiAteliereUtilizator["Atelier1"] == true || drepturiAteliereUtilizator["Atelier1"]?.toString() == "true")
+                                    val accesAt2 = esteSefSauAdmin || esteDoarCitire || (drepturiAteliereUtilizator["Atelier2"] == true || drepturiAteliereUtilizator["Atelier2"]?.toString() == "true")
+                                    val accesAt3 = esteSefSauAdmin || esteDoarCitire || (drepturiAteliereUtilizator["Atelier3"] == true || drepturiAteliereUtilizator["Atelier3"]?.toString() == "true")
+                                    val accesAt4 = esteSefSauAdmin || esteDoarCitire || (drepturiAteliereUtilizator["Atelier4"] == true || drepturiAteliereUtilizator["Atelier4"]?.toString() == "true")
                                     item { CardSectorProgres("ATELIERUL 0 (Prelucrare) ⚙️", proAt0, stocAt0, accesAt0) { atelierTrimisLaRaportare = "Atelier0"; ecranCurent = "RaportareProductie" } }
                                     item { CardSectorProgres("ATELIERUL 1 (Digital print) \uD83D\uDDA8\uFE0F", proAt1, stocAt1, accesAt1) { atelierTrimisLaRaportare = "Atelier1"; ecranCurent = "RaportareProductie" } }
                                     item { CardSectorProgres("ATELIERUL 2 (Montaj) 🔨", proAt2, stocAt2, accesAt2) { atelierTrimisLaRaportare = "Atelier2"; ecranCurent = "RaportareProductie" } }
@@ -1016,9 +1016,6 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     
-                                    if (areDreptStocuri) {
-                                        item { Button(onClick = { ecranCurent = "MonitorizareStocuri" }, modifier = Modifier.fillMaxWidth().height(46.dp)) { Text(" 🪵 MONITORIZARE GLOBALĂ STOCURI", fontWeight = FontWeight.Bold) } }
-                                    }
                                     if (esteSefSauAdmin || areDreptSarciniMaistri || areDreptAdmin) {
                                         item { Button(onClick = { ecranCurent = "SarciniMaistri" }, modifier = Modifier.fillMaxWidth().height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE65100))) { Text("📋 SARCINI MAISTRI (ORGANIZARE)", fontWeight = FontWeight.Bold) } }
 
@@ -1204,7 +1201,6 @@ class MainActivity : ComponentActivity() {
                                     "CapacitateProductie", "DetectorGatuiri" -> MonitorizareCapacitateScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "NomenclatorBOM" -> NomenclatorBomScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "LansarePlan" -> LansarePlanScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
-                                    "MonitorizareStocuri" -> GestiuneStocuriScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "AdministrareDrepturi" -> DrepturiUtilizatoriScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "RapoartareSaptamanaLuna" -> RaportIstoricScreen(firestore = firestore, userData = dateUtilizatorLogat, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "FisaZilnicaOperatori" -> FisaZilnicaOperatoriScreen(firestore = firestore, userData = dateUtilizatorLogat, onBackClick = { ecranCurent = "PanouPrincipal" })

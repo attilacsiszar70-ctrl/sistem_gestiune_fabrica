@@ -137,7 +137,6 @@ fun DrepturiUtilizatoriScreen(
                                             "doar_citire" to false,
                                             "administrare_drepturi" to false,
                                             "lansare_planuri" to false,
-                                            "stocuri" to false,
                                             "retete_nomenclator" to false,
                                             "rapoarte_analiza" to false,
                                             "dashboard" to false,
@@ -198,7 +197,6 @@ fun DrepturiUtilizatoriScreen(
             val esteDoarCitire = drepturiFerestre["doar_citire"] == true || drepturiFerestre["doar_citire"]?.toString() == "true"
             val areReglareDrepturi = drepturiFerestre["administrare_drepturi"] == true || drepturiFerestre["administrare_drepturi"]?.toString() == "true"
             val areLansarePlanize = drepturiFerestre["lansare_planuri"] == true || drepturiFerestre["lansare_planuri"]?.toString() == "true"
-            val areMonitorizareStocuri = drepturiFerestre["stocuri"] == true || drepturiFerestre["stocuri"]?.toString() == "true"
             val areReteteNomenclator = drepturiFerestre["retete_nomenclator"] == true || drepturiFerestre["retete_nomenclator"]?.toString() == "true"
             val areRaportareSaptamana = drepturiFerestre["rapoarte_analiza"] == true || drepturiFerestre["rapoarte_analiza"]?.toString() == "true"
             val areDashboardMastri = drepturiFerestre["dashboard"] == true || drepturiFerestre["dashboard"]?.toString() == "true"
@@ -240,10 +238,6 @@ fun DrepturiUtilizatoriScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Checkbox(checked = areLansarePlanize, onCheckedChange = { b -> actualizeazaDreptInCloud(firestore, uIdDoc, "drepturiFerestre", "lansare_planuri", b) { statusMesajText = "Drept salvat pentru $uNume! 🚀" } })
                         Text("Lansare Logistică Planuri 🚀", fontSize = 13.sp)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Checkbox(checked = areMonitorizareStocuri, onCheckedChange = { b -> actualizeazaDreptInCloud(firestore, uIdDoc, "drepturiFerestre", "stocuri", b) { statusMesajText = "Drept salvat pentru $uNume! 🪵" } })
-                        Text("Monitorizare Globală Stocuri 🪵", fontSize = 13.sp)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Checkbox(checked = areReteteNomenclator, onCheckedChange = { b -> actualizeazaDreptInCloud(firestore, uIdDoc, "drepturiFerestre", "retete_nomenclator", b) { statusMesajText = "Drept salvat pentru $uNume! 📋" } })
