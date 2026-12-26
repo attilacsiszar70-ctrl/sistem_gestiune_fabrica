@@ -1,0 +1,59 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Contul Firebase (uid) este legat de un utilizator din utilizatori_sistem prin conturi/{uid}.
+    // Un cont fără această legătură nu are acces la nimic.
+    function utilizator() {
+      let id = get(/databases/$(database)/documents/conturi/$(request.auth.uid)).data.utilizator;
+      return get(/databases/$(database)/documents/utilizatori_sistem/$(id)).data;
+    }
+    function functie() { return string(utilizator().get('functie', '')).upper(); }
+    function drept(nume) { return utilizator().get('drepturiFerestre', {}).get(nume, false) in [true, 'true']; }
+
+    function conectat() { return request.auth != null && utilizator() != null; }
+    function esteAdmin() { return conectat() && (functie().matches('.*ADMIN.*') || drept('administrare_drepturi')); }
+    function poateScrie() { return conectat() && (!drept('doar_citire') || esteAdmin()); }
+    function poateModificaComenzi() {
+      return poateScrie() && (esteAdmin() || functie().matches('.*MAISTRU.*') || drept('lansare_planuri') || drept('retete_nomenclator'));
+    }
+
+    // Necesare înainte de conectare
+    match /autentificare/{numeUtilizator} {
+      allow get: if true;
+      allow list, write: if esteAdmin();
+    }
+    match /setari_sistem/versiune_app {
+      allow get: if true;
+    }
+
+    match /conturi/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if esteAdmin();
+    }
+    match /utilizatori_sistem/{id} {
+      allow read: if conectat();
+      // PIN-ul nu se mai păstrează în baza de date
+      allow create, update: if esteAdmin() && !('pin' in request.resource.data);
+      allow delete: if esteAdmin();
+    }
+    match /setari_sistem/{id} {
+      allow read: if conectat();
+      allow write: if esteAdmin();
+    }
+
+    match /comenzi_productie/{id} {
+      allow read: if conectat();
+      allow write: if poateModificaComenzi();
+    }
+    match /{colectie}/{id} {
+      allow read: if conectat() && colectie in colectiiFabrica();
+      allow write: if poateScrie() && colectie in colectiiFabrica();
+    }
+    function colectiiFabrica() {
+      return ['stocuri_faze', 'istoric_productie', 'stocuri_consumabile', 'istoric_consumabile',
+              'propuneri_inventariere', 'istoric_inventariere', 'tranzactii_cerneluri', 'nomenclator_modele',
+              'harta_ateliere', 'harta_utilaje', 'harta_flux_conexiuni', 'istoric_mentenanta', 'istoric_scule'];
+    }
+  }
+}

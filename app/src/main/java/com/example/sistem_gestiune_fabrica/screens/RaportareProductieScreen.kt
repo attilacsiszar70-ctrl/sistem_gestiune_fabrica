@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import androidx.compose.ui.draw.drawWithCache
@@ -37,6 +38,9 @@ import java.util.Locale
 import java.util.TimeZone
 
 
+/** Puneți true când există repere comune: reapar butoanele „Repere din comenzi” / „Repere comune” la Atelierul 0. */
+private const val AFISEAZA_REPERE_COMUNE = false
+
 data class TotalizarePiesaStatus(
     val reperId: String,
     val denumirePiesa: String,
@@ -51,7 +55,13 @@ data class TotalizarePiesaStatus(
     val retetaBOM: List<Any>,
     val fazaPrelucrare: String = "",
     val modelId: String = "",
-    val stocSeparatPerProdus: Boolean = false
+    val stocSeparatPerProdus: Boolean = false,
+    val fazaAnterioaraId: String = "", // faza al cărei stoc se consumă
+    val reperParinte: String = "",
+    val denumireParinte: String = "",
+    val ordineFaza: Int = 1,
+    val esteFazaIntermediara: Boolean = false,
+    val neconforme: Int = 0
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,8 +89,8 @@ fun RaportareProductieScreen(
 
     var piesaSelectataCheieUnique by remember { mutableStateOf("") }
     var cantitateNouaText by remember { mutableStateOf("") }
-    var numarOrdineFaza by remember { mutableStateOf(1) }
-    var numeFazaSelectata by remember { mutableStateOf("Frezare / Profilare") }
+    var neconformeText by remember { mutableStateOf("") }
+    var motivNeconformText by remember { mutableStateOf("") }
 
     // --- CĂUTARE ȘI FILTRE INTELIGENTE PENTRU RAPIDITATE ---
     var textCautarePiesa by remember { mutableStateOf("") }
@@ -95,6 +105,8 @@ fun RaportareProductieScreen(
     var esteModEditareRaport by remember { mutableStateOf(false) }
     var idRaportEditat by remember { mutableStateOf("") }
     var cantitateRaportataAnterior by remember { mutableStateOf(0) }
+    var neconformeAnterior by remember { mutableStateOf(0) }
+    var stocFazaConsumatAnterior by remember { mutableStateOf("") } // stocul de fază consumat de raportul corectat
 
     var mesajStatus by remember { mutableStateOf("") }
     var seIncarca by remember { mutableStateOf(false) }
@@ -127,8 +139,7 @@ fun RaportareProductieScreen(
                 val retetaBOM = comanda["retetaBOM"] as? List<Any> ?: emptyList()
                 val timestampLansareComanda = (comanda["timestampLansare"] as? Long) ?: 0L
 
-                retetaBOM.forEach { nod ->
-                    val comp = nod as? Map<String, Any> ?: emptyMap()
+                extindeRetetaCuFaze(retetaBOM).forEach { comp ->
                     val reperId = comp["reperId"]?.toString() ?: ""
                     val denumirePiesa = comp["denumirePiesa"]?.toString() ?: reperId.uppercase()
                     val rawAtelierPiesa = comp["atelierAsociat"]?.toString() ?: "Atelier1"
@@ -153,14 +164,14 @@ fun RaportareProductieScreen(
                         }
 
                         // Realizările se cumulează strict de la momentul lansării lotului curent și per model
-                        val realizatCumulatIstoric = istoricRaportariPersonale
+                        val raportariPiesa = istoricRaportariPersonale
                             .filter {
                                 it["articolId"]?.toString() == reperId &&
                                 it["atelier"]?.toString() == atelierPiesa &&
                                 (modelIdCurent.isEmpty() || it["modelId"]?.toString() == modelIdCurent || it["modelNumeScaun"]?.toString()?.equals(modelNumeScaun.split("(").first().trim(), ignoreCase = true) == true) &&
                                 ((it["timestamp"] as? Long) ?: 0L) >= timestampLansareComanda
                             }
-                            .sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
+                        val realizatCumulatIstoric = raportariPiesa.sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
 
                         // Căutăm stocul căutând după idDocStoc, reperId, sau variantele cu modelId
                         val stocFizicActualInDepozit = ((listaStocuriFaze.find { it["idDoc"] == idDocStoc }?.get("stocDisponibil") as? Long)?.toInt()
@@ -190,7 +201,13 @@ fun RaportareProductieScreen(
                                 retetaBOM = retetaBOM,
                                 fazaPrelucrare = fazaPrelucrareInBom,
                                 modelId = modelIdCurent,
-                                stocSeparatPerProdus = stocSeparatPerProdus
+                                stocSeparatPerProdus = stocSeparatPerProdus,
+                                fazaAnterioaraId = comp["fazaAnterioaraId"]?.toString() ?: "",
+                                reperParinte = comp["reperParinte"]?.toString() ?: "",
+                                denumireParinte = comp["denumireParinte"]?.toString() ?: "",
+                                ordineFaza = comp["ordineFaza"] as? Int ?: 1,
+                                esteFazaIntermediara = comp["esteFazaIntermediara"] == true,
+                                neconforme = raportariPiesa.sumOf { cantitateNeconforma(it) }
                             )
                         )
                     }
@@ -203,13 +220,13 @@ fun RaportareProductieScreen(
                     val idDocStoc = "${modelIdScaun}_$atelierFinalScaun"
 
                     // Realizările produsului finit se cumulează de la momentul lansării lotului curent
-                    val realizatScauneIstoric = istoricRaportariPersonale
+                    val raportariScaune = istoricRaportariPersonale
                         .filter {
                             it["articolId"]?.toString() == modelIdScaun &&
                             it["atelier"]?.toString() == atelierFinalScaun &&
                             ((it["timestamp"] as? Long) ?: 0L) >= timestampLansareComanda
                         }
-                        .sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
+                    val realizatScauneIstoric = raportariScaune.sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
 
                     val stocFizicScauneMags = (listaStocuriFaze.find { it["idDoc"] == idDocStoc }?.get("stocDisponibil") as? Long)?.toInt() ?: 0
 
@@ -230,7 +247,8 @@ fun RaportareProductieScreen(
                             idDocStoc = idDocStoc,
                             retetaBOM = retetaBOM, // ATRIBUIT CORECT: Pasăm rețeta completă și la nivelul produsului finit
                             modelId = modelIdScaun,
-                            stocSeparatPerProdus = stocSeparatPerProdusScaun
+                            stocSeparatPerProdus = stocSeparatPerProdusScaun,
+                            neconforme = raportariScaune.sumOf { cantitateNeconforma(it) }
                         )
                     )
                 }
@@ -252,19 +270,18 @@ fun RaportareProductieScreen(
                 val timestampMinLansare = listaComenziActive
                     .filter { (it["stare"]?.toString() ?: "In Lucru") == "In Lucru" }
                     .filter { cmd ->
-                        val bom = (cmd["retetaBOM"] as? List<*>) ?: emptyList<Any>()
-                        bom.any { b -> (b as? Map<*, *>)?.get("reperId")?.toString()?.trim()?.equals(reperIdCheie, ignoreCase = true) == true }
+                        extindeRetetaCuFaze(cmd["retetaBOM"] as? List<*>).any { b -> b["reperId"]?.toString()?.trim()?.equals(reperIdCheie, ignoreCase = true) == true }
                     }
                     .mapNotNull { (it["timestampLansare"] as? Long) }
                     .minOrNull() ?: 0L
 
-                val realizatTotal = istoricRaportariPersonale
+                val raportariGrup = istoricRaportariPersonale
                     .filter {
                         it["articolId"]?.toString()?.trim()?.equals(reperIdCheie, ignoreCase = true) == true &&
                         it["atelier"]?.toString()?.equals("Atelier0", ignoreCase = true) == true &&
                         ((it["timestamp"] as? Long) ?: 0L) >= timestampMinLansare
                     }
-                    .sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
+                val realizatTotal = raportariGrup.sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
 
                 val ramasTotal = (tintaTotala - realizatTotal).coerceAtLeast(0)
                 val procentTotal = if (tintaTotala > 0) (realizatTotal.toFloat() / tintaTotala * 100).coerceAtMost(100f) else 0f
@@ -295,7 +312,13 @@ fun RaportareProductieScreen(
                     retetaBOM = toateRetetele,
                     fazaPrelucrare = toateFazele,
                     modelId = "",
-                    stocSeparatPerProdus = false
+                    stocSeparatPerProdus = false,
+                    fazaAnterioaraId = listaGrup.firstOrNull { it.fazaAnterioaraId.isNotEmpty() }?.fazaAnterioaraId ?: "",
+                    reperParinte = listaGrup.firstOrNull { it.reperParinte.isNotEmpty() }?.reperParinte ?: "",
+                    denumireParinte = listaGrup.firstOrNull { it.reperParinte.isNotEmpty() }?.denumireParinte ?: "",
+                    ordineFaza = listaGrup.maxOf { it.ordineFaza },
+                    esteFazaIntermediara = primaPiesa.esteFazaIntermediara,
+                    neconforme = raportariGrup.sumOf { cantitateNeconforma(it) }
                 )
             }
         }
@@ -338,7 +361,7 @@ fun RaportareProductieScreen(
             }
 
             // --- SELECTOR TAB-URI PENTRU ATELIERUL 0: LOTURI vs. SEMIFABRICATE COMUNE ---
-            if (ateliereUtilizator.contains("Atelier0")) {
+            if (AFISEAZA_REPERE_COMUNE && ateliereUtilizator.contains("Atelier0")) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { tabSelectatAtelier0 = "LOTURI" },
@@ -369,28 +392,9 @@ fun RaportareProductieScreen(
             if (afiseazaPieseLoturi) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     // 1. Căutare instant după orice literă/cuvânt
-                    OutlinedTextField(
-                        value = textCautarePiesa,
-                        onValueChange = { textCautarePiesa = it },
-                        placeholder = { Text("🔍 Caută reperul (ex: traversa,..)") },
-                        modifier = Modifier
-                            .fillMaxWidth() // Îngustă pe lățime
-                            .height(55.dp),    // Înălțimea standard (o poți reduce la 48.dp pentru un aspect mai compact)
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        trailingIcon = {
-                            if (textCautarePiesa.isNotEmpty()) {
-                                Text(
-                                    text = "✕",
-                                    modifier = Modifier.clickable { textCautarePiesa = "" }.padding(8.dp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.Gray
-                                )
-                            }
-                        }
-                    )
+                    CautareCompacta(textCautarePiesa) { textCautarePiesa = it }
 
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     // 2. Filtru rapid pe Model / Comandă
                     val modeleDisponibile = remember(pieseTotalizateAfisate) {
@@ -405,22 +409,20 @@ fun RaportareProductieScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             FilterChip(
+                                modifier = Modifier.height(32.dp), // fără spațiul de 48 dp rezervat implicit în jurul butonului
                                 selected = filtruModelSelectat == "TOATE",
                                 onClick = { filtruModelSelectat = "TOATE" },
                                 label = { Text("TOATE PRODUSELE", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                             )
                             modeleDisponibile.forEach { modelNumeClean ->
                                 FilterChip(
+                                    modifier = Modifier.height(32.dp),
                                     selected = filtruModelSelectat == modelNumeClean,
                                     onClick = { filtruModelSelectat = modelNumeClean },
-                                    label = { Text(modelNumeClean.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                    label = { Text(numeProdusScurt(modelNumeClean).uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                 )
                             }
                         }
-                    }
-
-                    if (afiseazaPieseLoturi) {
-                        Text("Articole Active în Execuție:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -590,11 +592,11 @@ fun RaportareProductieScreen(
                                 .padding(end = 8.dp)
                         ) {
                             Text(
-                                text = piesa.modelNume.uppercase(),
+                                text = numeProdusScurt(piesa.modelNume).uppercase(),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -613,6 +615,7 @@ fun RaportareProductieScreen(
                                 color = if (stocNegativ) Color(0xFFDC3545) else Color(0xFF0284C7),
                                 modifier = Modifier.padding(top = 1.dp),
                             )
+                            TextNeconforme(piesa.neconforme, piesa.realizat)
 
                         }
 
@@ -720,6 +723,8 @@ fun RaportareProductieScreen(
                                     } else {
                                         piesaSelectataCheieUnique = cheieIdentificareCard
                                         cantitateNouaText = ""
+                                        neconformeText = ""
+                                        motivNeconformText = ""
                                         esteModEditareRaport = false
                                     }
                                     mesajStatus = ""
@@ -742,81 +747,60 @@ fun RaportareProductieScreen(
                                 text = if (esteModEditareRaport) "📝 CORECTEAZĂ ACEST RAPORT" else "🏭 RAPORTEAZĂ PRODUCȚIE NOUĂ",
                                 fontSize = 11.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary
                             )
-                            if (piesa.atelierAsociat == "Atelier0") {
-                                val fazeDinNomenclator = remember(piesa) {
-                                    val listaFaze = mutableListOf<String>()
-                                    if (piesa.fazaPrelucrare.isNotBlank()) {
-                                        piesa.fazaPrelucrare.split(",", ";").map { it.trim() }.filter { it.isNotBlank() }.forEach { b ->
-                                            if (!listaFaze.contains(b)) listaFaze.add(b)
-                                        }
-                                    }
-                                    piesa.retetaBOM.forEach { nod ->
-                                        val mapNod = nod as? Map<*, *> ?: emptyMap<Any, Any>()
-                                        if (mapNod["atelierAsociat"]?.toString() == "Atelier0") {
-                                            val fz = mapNod["fazaPrelucrare"]?.toString() ?: ""
-                                            if (fz.isNotBlank()) {
-                                                fz.split(",", ";").map { it.trim() }.filter { it.isNotBlank() }.forEach { b ->
-                                                    if (!listaFaze.contains(b)) listaFaze.add(b)
-                                                }
-                                            }
-                                        }
-                                    }
-                                    listaFaze
-                                }
-
-                                LaunchedEffect(piesa.reperId, fazeDinNomenclator) {
-                                    if (fazeDinNomenclator.isNotEmpty() && !esteModEditareRaport) {
-                                        if (!fazeDinNomenclator.contains(numeFazaSelectata)) {
-                                            numeFazaSelectata = fazeDinNomenclator.first()
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text("SELECTEAZĂ FAZA DE PRELUCRARE:", fontSize = 12.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+                            if (piesa.fazaPrelucrare.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(8.dp))
-                                if (fazeDinNomenclator.isNotEmpty()) {
-                                    @OptIn(ExperimentalLayoutApi::class)
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        fazeDinNomenclator.forEach { fz ->
-                                            val esteSelectat = (numeFazaSelectata == fz)
-                                            Button(
-                                                onClick = { numeFazaSelectata = fz },
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = if (esteSelectat) Color(0xFF673AB7) else Color(0xFFE9ECEF),
-                                                    contentColor = if (esteSelectat) Color.White else Color(0xFF212529)
-                                                ),
-                                                shape = RoundedCornerShape(12.dp),
-                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                                modifier = Modifier.height(44.dp)
-                                            ) {
-                                                Text(
-                                                    text = fz,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Text("ℹ️ Nicio fază predefinită în Nomenclator BOM pentru această piesă.", fontSize = 11.sp, color = Color.Gray)
+                                Text("⚙️ FAZA DE LUCRU: ${piesa.fazaPrelucrare}", fontSize = 12.sp, fontWeight = FontWeight.Black, color = Color(0xFF673AB7))
+                                if (piesa.fazaAnterioaraId.isNotEmpty()) {
+                                    val fazaAnterioara = pieseTotalizateAfisate
+                                        .filter { it.reperId == piesa.fazaAnterioaraId && it.atelierAsociat == piesa.atelierAsociat }
+                                        .let { gasite -> gasite.find { it.modelId == piesa.modelId } ?: gasite.firstOrNull() }
+                                    Text(
+                                        "Se scade din: ${fazaAnterioara?.denumirePiesa ?: piesa.fazaAnterioaraId} (pe raft: ${fazaAnterioara?.stocPeRaft ?: 0} buc)",
+                                        fontSize = 11.sp,
+                                        color = Color.DarkGray
+                                    )
                                 }
-                                Spacer(modifier = Modifier.height(10.dp))
                             }
                             Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = cantitateNouaText,
-                                onValueChange = { cantitateNouaText = it },
-                                label = { Text("Cantitate OK (bucăți)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true
-                            )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = cantitateNouaText,
+                                    onValueChange = { text -> cantitateNouaText = text.filter { it.isDigit() }.take(7) },
+                                    label = { Text("Conforme", maxLines = 1) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true
+                                )
+                                OutlinedTextField(
+                                    value = neconformeText,
+                                    onValueChange = { text -> neconformeText = text.filter { it.isDigit() }.take(7) },
+                                    label = { Text("Neconforme", maxLines = 1) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = Color(0xFFC53030),
+                                        focusedLabelColor = Color(0xFFC53030),
+                                        unfocusedLabelColor = Color(0xFFC53030)
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true
+                                )
+                            }
+                            if ((neconformeText.toIntOrNull() ?: 0) > 0) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedTextField(
+                                    value = motivNeconformText,
+                                    onValueChange = { motivNeconformText = it.take(120) },
+                                    label = { Text("Motiv neconformitate (opțional)") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
+                                Text(
+                                    "Nu intră pe raft și nici la realizat, dar materialul lor se scade din stoc.",
+                                    fontSize = 11.sp,
+                                    color = Color.DarkGray,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
                             Spacer(modifier = Modifier.height(10.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
@@ -826,8 +810,16 @@ fun RaportareProductieScreen(
                                 Button(
                                     onClick = {
                                         val cantitateIntrodusa = cantitateNouaText.toIntOrNull() ?: 0
-                                        if (cantitateIntrodusa <= 0) { mesajStatus = "Introduceți o cifră validă!"; return@Button }
+                                        val neconformeIntroduse = neconformeText.toIntOrNull() ?: 0
+                                        if (cantitateIntrodusa + neconformeIntroduse <= 0) { mesajStatus = "Introduceți o cifră validă!"; return@Button }
                                         seIncarca = true
+                                        // Faza următoare consumă stocul fazei dinainte. La corectare păstrăm sursa din raportul inițial.
+                                        val stocFazaConsumat = when {
+                                            esteModEditareRaport -> stocFazaConsumatAnterior
+                                            piesa.fazaAnterioaraId.isEmpty() -> ""
+                                            piesa.stocSeparatPerProdus && piesa.modelId.isNotEmpty() -> "${piesa.fazaAnterioaraId}_${piesa.modelId}_${piesa.atelierAsociat}"
+                                            else -> "${piesa.fazaAnterioaraId}_${piesa.atelierAsociat}"
+                                        }
                                         val calendar = java.util.Calendar.getInstance(TimeZone.getTimeZone("Europe/Bucharest"))
                                         val anCurent = calendar.get(java.util.Calendar.YEAR)
                                         val lunaCurenta = calendar.get(java.util.Calendar.MONTH) + 1
@@ -837,6 +829,8 @@ fun RaportareProductieScreen(
                                             "articolId" to piesa.reperId,
                                             "denumirePiesa" to piesa.denumirePiesa,
                                             "cantitateOk" to cantitateIntrodusa,
+                                            "cantitateRebut" to neconformeIntroduse,
+                                            "motivNeconform" to if (neconformeIntroduse > 0) motivNeconformText.trim() else "",
                                             "operator" to usernameCurent,
                                             "atelier" to piesa.atelierAsociat,
                                             "modelNumeScaun" to piesa.modelNume.split("(").first().trim(),
@@ -844,9 +838,18 @@ fun RaportareProductieScreen(
                                             "timestamp" to System.currentTimeMillis(),
                                             "perioada" to perioadaLunaStr
                                         )
-                                        if (piesa.atelierAsociat == "Atelier0") {
-                                            fisaRaportMap["numarOrdineFaza"] = numarOrdineFaza
-                                            fisaRaportMap["numeFaza"] = numeFazaSelectata.ifBlank { "Frezare / Profilare" }
+                                        // La corectare, faza rămâne cea din raportul inițial
+                                        val numeFaza = piesa.fazaPrelucrare.ifBlank { if (piesa.atelierAsociat == "Atelier0") "Frezare / Profilare" else "" }
+                                        if (!esteModEditareRaport && numeFaza.isNotEmpty()) {
+                                            fisaRaportMap["numarOrdineFaza"] = piesa.ordineFaza
+                                            fisaRaportMap["numeFaza"] = numeFaza
+                                        }
+                                        if (!esteModEditareRaport && piesa.esteFazaIntermediara) {
+                                            fisaRaportMap["esteFazaIntermediara"] = true
+                                        }
+                                        if (!esteModEditareRaport && stocFazaConsumat.isNotEmpty()) {
+                                            fisaRaportMap["consumaFazaId"] = piesa.fazaAnterioaraId
+                                            fisaRaportMap["consumaStocFaza"] = stocFazaConsumat
                                         }
                                         firestore.collection("istoric_productie").document(docIdProductie).set(fisaRaportMap, SetOptions.merge())
                                             .addOnSuccessListener {
@@ -856,7 +859,7 @@ fun RaportareProductieScreen(
                                                 val idDocStocPreferat = piesa.idDocStoc
                                                 val idDocStocAlternativ = piesa.reperId
 
-                                                firestore.collection("stocuri_faze").document(idDocStocPreferat).get().addOnSuccessListener { dDoc ->
+                                                if (diferentaDepozit != 0) firestore.collection("stocuri_faze").document(idDocStocPreferat).get().addOnSuccessListener { dDoc ->
                                                     if (dDoc.exists()) {
                                                         val stocCurentFizic = dDoc.getLong("stocDisponibil") ?: 0
                                                         firestore.collection("stocuri_faze").document(idDocStocPreferat)
@@ -878,9 +881,18 @@ fun RaportareProductieScreen(
                                                 }
 // --- OBLIGATORIU: CONSUM RETETĂ BOM EXTINS (VALABIL ȘI PENTRU AMBALARE FINALĂ ATELIER 4) ---
                                                 // --- CONSUM RETETĂ BOM EXTINS ȘI IERARHIC (CORECTAT PENTRU ATELIERUL 4) ---
-                                                val diferentaConsumBOM = if (esteModEditareRaport) (cantitateIntrodusa - cantitateRaportataAnterior) else cantitateIntrodusa
-                                                if (diferentaConsumBOM != 0) {
-                                                    piesa.retetaBOM.forEach { nodBom ->
+                                                // Consumul include și piesele neconforme: materialul lor a fost folosit
+                                                val totalLucrat = cantitateIntrodusa + neconformeIntroduse
+                                                val diferentaConsumBOM = if (esteModEditareRaport) (totalLucrat - cantitateRaportataAnterior - neconformeAnterior) else totalLucrat
+                                                if (diferentaConsumBOM != 0 && stocFazaConsumat.isNotEmpty()) {
+                                                    firestore.collection("stocuri_faze").document(stocFazaConsumat)
+                                                        .set(mapOf("stocDisponibil" to FieldValue.increment(-diferentaConsumBOM.toLong())), SetOptions.merge())
+                                                } else if (diferentaConsumBOM != 0) {
+                                                    // Prima fază consumă reperul brut după codul piesei din Nomenclator
+                                                    val piesaNomenclator = if (piesa.reperParinte.isEmpty()) piesa
+                                                        else piesa.copy(reperId = piesa.reperParinte, denumirePiesa = piesa.denumireParinte)
+                                                    piesaNomenclator.retetaBOM.forEach { nodBom ->
+                                                        val piesa = piesaNomenclator
                                                         val compBom = nodBom as? Map<*, *> ?: emptyMap<Any, Any>()
                                                         val atelierAsociatReperSub = compBom["atelierAsociat"]?.toString() ?: ""
                                                         val destinatieSubansamblu = compBom["subansambluDestinatie"]?.toString() ?: ""
@@ -1161,13 +1173,17 @@ fun RaportareProductieScreen(
             val fIdDoc = fisa["idDoc"]?.toString() ?: ""
             val fArticolId = fisa["articolId"]?.toString() ?: ""
             val fDenumire = fisa["denumirePiesa"]?.toString() ?: fArticolId
-            val fQty = (fisa["cantitateOk"] as? Long)?.toInt() ?: 0
+            val fQty = (fisa["cantitateOk"] as? Long)?.toInt() ?: 0 // cantitatea contorizată (0 la fazele intermediare)
+            val fNeconforme = cantitateNeconforma(fisa)
+            val fMotivNeconform = fisa["motivNeconform"]?.toString() ?: ""
+            val fIntermediara = fisa["fazaIntermediara"] == true // raport vechi, salvat înainte ca fazele să aibă stoc propriu
+            val fStocFazaConsumat = fisa["consumaStocFaza"]?.toString() ?: ""
+            val fQtyLucrata = if (fIntermediara) (fisa["cantitateFaza"] as? Long)?.toInt() ?: 0 else fQty
             val fAtelier = fisa["atelier"]?.toString() ?: "Atelier1"
-            val fNumarFaza = (fisa["numarOrdineFaza"] as? Long)?.toInt() ?: 0
             val fNumeFaza = fisa["numeFaza"]?.toString() ?: ""
             val fTimestamp = (fisa["timestamp"] as? Long) ?: 0L
             val oraRaportareStr = if (fTimestamp > 0L) sdfOraRo.format(Date(fTimestamp)) else "--:--"
-            val textFazaDetalii = if (fAtelier == "Atelier0" && fNumarFaza > 0) "⚙️ Faza $fNumarFaza ($fNumeFaza)" else "Faza: $fAtelier"
+            val textFazaDetalii = if (fNumeFaza.isNotEmpty()) "⚙️ $fNumeFaza" else "Faza: $fAtelier"
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F3F5))
@@ -1181,14 +1197,22 @@ fun RaportareProductieScreen(
                         val fModelScaun = fisa["modelNumeScaun"]?.toString() ?: "Scaun"
 
                         Text(
-                            text = "${fModelScaun.uppercase()}",
+                            text = numeProdusScurt(fModelScaun).uppercase(),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(vertical = 1.dp)
                         )
                         Text(text = fDenumire, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text(text = "$textFazaDetalii | Cantitate: $fQty buc | Ora: $oraRaportareStr", fontSize = 12.sp, color = Color.DarkGray)
+                        Text(text = "$textFazaDetalii | Cantitate: $fQtyLucrata buc | Ora: $oraRaportareStr", fontSize = 12.sp, color = Color.DarkGray)
+                        if (fNeconforme > 0) {
+                            Text(
+                                text = "Neconforme: $fNeconforme buc" + if (fMotivNeconform.isNotBlank()) " ($fMotivNeconform)" else "",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFC53030)
+                            )
+                        }
                     }
                     val areDreptPeAcestAtelierIstoric = esteSefSauAdmin || (
                         drepturiAteliere[fAtelier] == true ||
@@ -1200,17 +1224,21 @@ fun RaportareProductieScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(
                                 onClick = {
+                                    if (fIntermediara) {
+                                        mesajStatus = "Raport vechi de fază: ștergeți-l și raportați din nou la faza potrivită."
+                                        return@OutlinedButton
+                                    }
                                     val fazaGasitaMatrice = pieseTotalizateAfisate.find { it.reperId == fArticolId && it.atelierAsociat == fAtelier }
                                     if (fazaGasitaMatrice != null) {
                                         piesaSelectataCheieUnique = "${fArticolId}_$fAtelier"
-                                        cantitateNouaText = fQty.toString()
-                                        if (fAtelier == "Atelier0") {
-                                            numarOrdineFaza = if (fNumarFaza > 0) fNumarFaza else 1
-                                            numeFazaSelectata = if (fNumeFaza.isNotEmpty()) fNumeFaza else "Frezare / Profilare"
-                                        }
+                                        cantitateNouaText = fQtyLucrata.toString()
+                                        neconformeText = if (fNeconforme > 0) fNeconforme.toString() else ""
+                                        motivNeconformText = fMotivNeconform
+                                        neconformeAnterior = fNeconforme
                                         esteModEditareRaport = true
                                     idRaportEditat = fIdDoc
                                     cantitateRaportataAnterior = fQty
+                                    stocFazaConsumatAnterior = fStocFazaConsumat
                                     mesajStatus = ""
 
                                     // 💡 ANIMĂM SCROLL-UL CORECT CĂTRE CARDUL PIESEI
@@ -1243,6 +1271,13 @@ fun RaportareProductieScreen(
                         Button(
                             onClick = {
                                 seIncarca = true
+                                if (fIntermediara) {
+                                    // Faza intermediară nu a modificat stocuri, deci nu este nimic de restituit
+                                    firestore.collection("istoric_productie").document(fIdDoc).delete()
+                                        .addOnSuccessListener { seIncarca = false; mesajStatus = "Raportarea fazei a fost ștearsă!" }
+                                        .addOnFailureListener { seIncarca = false; mesajStatus = "Eroare la ștergere!" }
+                                    return@Button
+                                }
                                 val idDocStocOriginal = "${fArticolId}_$fAtelier"
                                 firestore.collection("stocuri_faze").document(idDocStocOriginal).get().addOnSuccessListener { dDoc ->
                                     val stocCurent = dDoc.getLong("stocDisponibil") ?: 0
@@ -1250,9 +1285,18 @@ fun RaportareProductieScreen(
                                         .set(mapOf("stocDisponibil" to (stocCurent - fQty)), SetOptions.merge())
                                         .addOnSuccessListener {
                                             // RESTITUIRE AUTOMATĂ ÎN STOCUL PIESELOR CONSUMATE (REVERSIE CONSUM BOM)
+                                            if (fStocFazaConsumat.isNotEmpty()) {
+                                                firestore.collection("stocuri_faze").document(fStocFazaConsumat)
+                                                    .set(mapOf("stocDisponibil" to FieldValue.increment((fQty + fNeconforme).toLong())), SetOptions.merge())
+                                            }
                                             val fazaGasitaMatrice = pieseTotalizateAfisate.find { it.reperId == fArticolId && it.atelierAsociat == fAtelier }
                                             if (fazaGasitaMatrice != null) {
-                                                fazaGasitaMatrice.retetaBOM.forEach { nodBom ->
+                                                // Prima fază a consumat reperul brut după codul piesei din Nomenclator
+                                                val piesaNomenclator = if (fazaGasitaMatrice.reperParinte.isEmpty()) fazaGasitaMatrice
+                                                    else fazaGasitaMatrice.copy(reperId = fazaGasitaMatrice.reperParinte, denumirePiesa = fazaGasitaMatrice.denumireParinte)
+                                                if (fStocFazaConsumat.isEmpty()) piesaNomenclator.retetaBOM.forEach { nodBom ->
+                                                    val fazaGasitaMatrice = piesaNomenclator
+                                                    val fArticolId = piesaNomenclator.reperId
                                                     val compBom = nodBom as? Map<*, *> ?: emptyMap<Any, Any>()
                                                     val atelierAsociatReperSub = compBom["atelierAsociat"]?.toString() ?: ""
                                                     val destinatieSubansamblu = compBom["subansambluDestinatie"]?.toString() ?: ""
@@ -1342,7 +1386,7 @@ fun RaportareProductieScreen(
                                                             cantitateNecesaraTotala
                                                         }
 
-                                                        val totalRestituire = fQty * deConsumat
+                                                        val totalRestituire = (fQty + fNeconforme) * deConsumat
                                                         // Verificăm dacă produsul are stoc separat per produs pentru a include modelId
                                                         val stocSeparatPerProdus = fazaGasitaMatrice.stocSeparatPerProdus
                                                         val modelIdCurent = fazaGasitaMatrice.modelId
@@ -1384,7 +1428,7 @@ fun RaportareProductieScreen(
                                                     val cNorma = (cMap["normaPerBuc"] as? Number)?.toDouble() ?: 0.0
                                                     val cUM = cMap["unitate"]?.toString() ?: "buc"
                                                     if (cNorma > 0.0) {
-                                                        val deRestituit = fQty * cNorma
+                                                        val deRestituit = (fQty + fNeconforme) * cNorma
                                                         val idDocConsumabil = cNume.lowercase().replace(" ", "_")
                                                         val docRefStoc = firestore.collection("stocuri_consumabile").document(idDocConsumabil)
                                                         docRefStoc.get().addOnSuccessListener { dCons ->
@@ -1422,4 +1466,34 @@ fun RaportareProductieScreen(
         }
         }
     }
+}
+
+/** Câmpul de căutare, mai scund decât OutlinedTextField, care taie textul sub 55 dp. */
+@Composable
+private fun CautareCompacta(text: String, onSchimba: (String) -> Unit) {
+    androidx.compose.foundation.text.BasicTextField(
+        value = text,
+        onValueChange = onSchimba,
+        singleLine = true,
+        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = Color(0xFF212529)),
+        modifier = Modifier.fillMaxWidth(),
+        decorationBox = { camp ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 38.dp)
+                    .border(1.dp, Color(0xFF79747E), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (text.isEmpty()) Text("🔍 Caută reperul (ex: traversa)", fontSize = 14.sp, color = Color.Gray, maxLines = 1)
+                    camp()
+                }
+                if (text.isNotEmpty()) {
+                    Text("✕", fontWeight = FontWeight.Bold, color = Color.Gray, modifier = Modifier.clickable { onSchimba("") }.padding(horizontal = 10.dp, vertical = 6.dp))
+                }
+            }
+        }
+    )
 }

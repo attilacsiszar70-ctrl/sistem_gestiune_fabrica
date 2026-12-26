@@ -156,7 +156,8 @@ fun GraficNormeConsumScreen(
                 is String -> co.toIntOrNull() ?: 0
                 else -> 0
             }
-            if (cantitateOk <= 0) continue
+            val cantitateLucrata = cantitateOk + cantitateNeconforma(item) // și piesele neconforme au consumat material
+            if (cantitateLucrata <= 0) continue
 
             // Extragem timestamp-ul
             val ts: Long = when (val t = item["timestamp"]) {
@@ -171,7 +172,7 @@ fun GraficNormeConsumScreen(
             val an = cal.get(Calendar.YEAR)
             val saptamana = cal.get(Calendar.WEEK_OF_YEAR)
 
-            val consumLinie = norma * cantitateOk
+            val consumLinie = norma * cantitateLucrata
 
             val lista = agregator.getOrPut(Pair(an, saptamana)) { mutableListOf() }
             lista.add(Pair(consumLinie, cantitateOk))

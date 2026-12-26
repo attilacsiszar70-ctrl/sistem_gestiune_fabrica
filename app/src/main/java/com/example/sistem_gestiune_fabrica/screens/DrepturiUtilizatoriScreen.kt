@@ -9,7 +9,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,7 +21,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.sistem_gestiune_fabrica.Autentificare
+import com.example.sistem_gestiune_fabrica.EroareAutentificare
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 import com.google.firebase.firestore.SetOptions
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -40,13 +44,25 @@ fun DrepturiUtilizatoriScreen(
 
     var statusMesajText by remember { mutableStateOf("") }
     var seIncarca by remember { mutableStateOf(false) }
+    val domeniu = rememberCoroutineScope()
+    var idDeschis by remember { mutableStateOf("") } // un singur card deschis odată
+    var userPtPin by remember { mutableStateOf<Map<String, Any>?>(null) }
 
     // 💡 CONECTAT LA COLECȚIA CORECTĂ: Ascultăm live de utilizatori_sistem
     LaunchedEffect(Unit) {
         firestore.collection("utilizatori_sistem").addSnapshotListener { snapshot, _ ->
             if (snapshot != null) {
                 listaUtilizatori = snapshot.documents.map { (it.data ?: emptyMap<String, Any>()) + ("idDoc" to it.id) }
+                    .sortedBy { (it["nume"] ?: it["username"] ?: "").toString().lowercase() }
             }
+        }
+    }
+
+    userPtPin?.let { user ->
+        val nume = user["nume"]?.toString() ?: user["username"]?.toString() ?: "operator"
+        DialogPinNou(nume, onInchide = { userPtPin = null }) { pin ->
+            Autentificare.schimbaPin(firestore, user, pin)
+            statusMesajText = "PIN schimbat pentru $nume."
         }
     }
 
@@ -111,7 +127,7 @@ fun DrepturiUtilizatoriScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(value = nouUsernameText, onValueChange = { nouUsernameText = it }, label = { Text("Nume Utilizator Login (Fără spații)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(value = nouPinText, onValueChange = { nouPinText = it }, label = { Text("Cod PIN Numeric") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            OutlinedTextField(value = nouPinText, onValueChange = { nouPinText = it }, label = { Text("Cod PIN (4-8 cifre)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(value = nouaFunctieText, onValueChange = { nouaFunctieText = it }, label = { Text("Funcție / Departament") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
 
@@ -130,8 +146,6 @@ fun DrepturiUtilizatoriScreen(
 
                                     val structuraUtilizatorNou = mapOf(
                                         "nume" to numeS,
-                                        "username" to userS,
-                                        "pin" to pinS,
                                         "functie" to functieS,
                                         "drepturiFerestre" to mapOf(
                                             "doar_citire" to false,
@@ -142,7 +156,9 @@ fun DrepturiUtilizatoriScreen(
                                             "dashboard" to false,
                                             "gestiune_cerneluri" to false,
                                             "gestiune_consumabile" to false,
-                                            "sarcini_maistri" to false
+                                            "sarcini_maistri" to false,
+                                            DREPT_MENTENANTA to false,
+                                            DREPT_SCULE to false
                                         ),
                                         "drepturiAteliere" to mapOf(
                                             "Atelier0" to false,
@@ -153,13 +169,17 @@ fun DrepturiUtilizatoriScreen(
                                         )
                                     )
 
-                                    firestore.collection("utilizatori_sistem").document(userS.lowercase())
-                                        .set(structuraUtilizatorNou, SetOptions.merge())
-                                        .addOnSuccessListener {
-                                            seIncarca = false; extindeFormularNou = false
+                                    domeniu.launch {
+                                        try {
+                                            Autentificare.creeazaUtilizator(firestore, userS, pinS, structuraUtilizatorNou)
+                                            extindeFormularNou = false
                                             nouNumeText = ""; nouUsernameText = ""; nouPinText = ""; nouaFunctieText = ""
                                             statusMesajText = "Succes! Operatorul '$numeS' a fost înregistrat!"
+                                        } catch (e: EroareAutentificare) {
+                                            statusMesajText = "Eroare: ${e.message}"
                                         }
+                                        seIncarca = false
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth().height(46.dp),
                                 enabled = !seIncarca,
@@ -176,7 +196,7 @@ fun DrepturiUtilizatoriScreen(
             item {
                 Text(
                     text = statusMesajText,
-                    color = Color(0xFF198754),
+                    color = if (statusMesajText.startsWith("Eroare")) Color(0xFFC53030) else Color(0xFF198754),
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
@@ -185,7 +205,7 @@ fun DrepturiUtilizatoriScreen(
         }
 
         // --- 4. LISTARE OPERATORI EXISTENȚI ---
-        items(listaUtilizatori) { user ->
+        items(listaUtilizatori, key = { it["idDoc"].toString() }) { user ->
             val uIdDoc = user["idDoc"]?.toString() ?: ""
             val uNume = user["nume"]?.toString() ?: user["username"]?.toString() ?: "Operator"
             val uFunctie = user["functie"]?.toString() ?: "Nespecificată"
@@ -203,6 +223,8 @@ fun DrepturiUtilizatoriScreen(
             val areGestiuneCerneluri = drepturiFerestre["gestiune_cerneluri"] == true || drepturiFerestre["gestiune_cerneluri"]?.toString() == "true"
             val areGestiuneConsumabile = drepturiFerestre["gestiune_consumabile"] == true || drepturiFerestre["gestiune_consumabile"]?.toString() == "true"
             val areSarciniMaistri = drepturiFerestre["sarcini_maistri"] == true || drepturiFerestre["sarcini_maistri"]?.toString() == "true"
+            val areScule = drepturiFerestre[DREPT_SCULE]?.toString() == "true"
+            val areMentenanta = drepturiFerestre[DREPT_MENTENANTA]?.toString() == "true"
             val areAt0 = drepturiAteliere["Atelier0"] == true || drepturiAteliere["Atelier0"]?.toString() == "true"
             val areAt1 = drepturiAteliere["Atelier1"] == true || drepturiAteliere["Atelier1"]?.toString() == "true"
             val areAt2 = drepturiAteliere["Atelier2"] == true || drepturiAteliere["Atelier2"]?.toString() == "true"
@@ -212,9 +234,23 @@ fun DrepturiUtilizatoriScreen(
                 modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFE5E5E5), RoundedCornerShape(12.dp)),
                 colors = CardDefaults.cardColors(containerColor = Color.White)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(text = uNume.uppercase(), fontWeight = FontWeight.Black, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
-                    Text(text = "Funcție / Departament: $uFunctie", fontSize = 12.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                val esteDeschis = idDeschis == uIdDoc
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { idDeschis = if (esteDeschis) "" else uIdDoc }.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = uNume.uppercase(), fontWeight = FontWeight.Black, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+                        Text(text = "Funcție / Departament: $uFunctie", fontSize = 12.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+                    }
+                    Icon(
+                        if (esteDeschis) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = if (esteDeschis) "Închide drepturile" else "Deschide drepturile",
+                        tint = Color.Gray
+                    )
+                }
+                if (esteDeschis) Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                    TextButton(onClick = { userPtPin = user }) { Text("Schimbă PIN-ul") }
                     Spacer(modifier = Modifier.height(12.dp))
                     Divider(color = Color.LightGray.copy(alpha = 0.4f))
                     Spacer(modifier = Modifier.height(10.dp))
@@ -263,10 +299,18 @@ fun DrepturiUtilizatoriScreen(
                         Checkbox(checked = areSarciniMaistri, onCheckedChange = { b -> actualizeazaDreptInCloud(firestore, uIdDoc, "drepturiFerestre", "sarcini_maistri", b) { statusMesajText = "Drept salvat pentru $uNume! 📋" } })
                         Text("Sarcini Maiștri (Organizare & Repartizare 📋)", fontSize = 13.sp)
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Checkbox(checked = areMentenanta, onCheckedChange = { b -> actualizeazaDreptInCloud(firestore, uIdDoc, "drepturiFerestre", DREPT_MENTENANTA, b) { statusMesajText = "Drept salvat pentru $uNume! 🔧" } })
+                        Text("Inginer Mentenanță (Resetare & Modificare Mentenanță 🔧)", fontSize = 13.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Checkbox(checked = areScule, onCheckedChange = { b -> actualizeazaDreptInCloud(firestore, uIdDoc, "drepturiFerestre", DREPT_SCULE, b) { statusMesajText = "Drept salvat pentru $uNume! 🛠️" } })
+                        Text("Responsabil Scule (Schimbare & Avertizări pe secțiile bifate mai jos 🛠️)", fontSize = 13.sp)
+                    }
                     Spacer(modifier = Modifier.height(14.dp))
                     Divider(color = Color.LightGray.copy(alpha = 0.3f))
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text(text = "🔨 PERMISIUNI LIVE RAPORTARE SCHIMBĂRI PE SECȚIE:", fontSize = 12.sp, fontWeight = FontWeight.Black, color = Color.DarkGray)
+                    Text(text = "🔨 PERMISIUNI PE SECȚIE:", fontSize = 12.sp, fontWeight = FontWeight.Black, color = Color.DarkGray)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -295,6 +339,43 @@ fun DrepturiUtilizatoriScreen(
         }
     }
 }
+
+@Composable
+private fun DialogPinNou(nume: String, onInchide: () -> Unit, onSalveaza: suspend (String) -> Unit) {
+    val domeniu = rememberCoroutineScope()
+    var pin by remember { mutableStateOf("") }
+    var eroare by remember { mutableStateOf("") }
+    var seSalveaza by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!seSalveaza) onInchide() },
+        title = { Text("PIN nou pentru $nume", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column {
+                Text("PIN-ul vechi nu va mai funcționa, iar utilizatorul trebuie să se conecteze din nou.", fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { text -> pin = text.filter { it.isDigit() }.take(8) },
+                    label = { Text("Cod PIN (4-8 cifre)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+                if (eroare.isNotEmpty()) Text(eroare, color = Color(0xFFC53030), fontSize = 13.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !seSalveaza && pin.length >= 4, onClick = {
+                seSalveaza = true
+                domeniu.launch {
+                    try { onSalveaza(pin); onInchide() } catch (e: EroareAutentificare) { eroare = e.message.orEmpty() }
+                    seSalveaza = false
+                }
+            }) { Text("Salvează") }
+        },
+        dismissButton = { TextButton(enabled = !seSalveaza, onClick = onInchide) { Text("Anulează") } }
+    )
+}
+
 // 💡 CONECTAT LA COLECȚIA CORECTĂ: Modificările se duc direct în utilizatori_sistem
 fun actualizeazaDreptInCloud(
     firestore: FirebaseFirestore,

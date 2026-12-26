@@ -146,6 +146,7 @@ fun RaportIstoricScreen(
                     val rArticol = raport["articolId"]?.toString() ?: ""
                     val rAtelier = raport["atelier"]?.toString() ?: "Atelier1"
                     val rQty = (raport["cantitateOk"] as? Long)?.toInt() ?: 0
+                    val textCantitate = if (raport["fazaIntermediara"] == true) "${raport["cantitateFaza"]} buc (fază intermediară: ${raport["numeFaza"]})" else "$rQty buc" + if (cantitateNeconforma(raport) > 0) " (+ ${cantitateNeconforma(raport)} neconforme)" else ""
                     val rUser = raport["operator"]?.toString() ?: "Operator"
                     val dataFrumoasa = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).apply {
                         timeZone = java.util.TimeZone.getTimeZone("Europe/Bucharest")
@@ -154,7 +155,7 @@ fun RaportIstoricScreen(
                         Row(modifier = Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(text = "Cod Reper: ${rArticol.uppercase()}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text(text = "Sectie: $rAtelier | Cantitate: $rQty buc | Operator: $rUser", fontSize = 12.sp, color = Color.DarkGray)
+                                Text(text = "Sectie: $rAtelier | Cantitate: $textCantitate | Operator: $rUser", fontSize = 12.sp, color = Color.DarkGray)
                                 Text(text = "Dată înregistrare: $dataFrumoasa", fontSize = 11.sp, color = Color.Gray)
                             }
                             Button(
@@ -206,7 +207,7 @@ fun RaportIstoricScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Box(modifier = Modifier.fillMaxWidth().background(Color(0xFFF1F5F9), RoundedCornerShape(6.dp)).padding(6.dp)) { Text(text = atDenumire.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color.DarkGray) }
                                 Spacer(modifier = Modifier.height(6.dp))
-                                val repereSectie = retetaBOM.map { (it as? Map<String, Any>) ?: mapOf<String, Any>() }.filter { it["atelierAsociat"]?.toString() == atCod }
+                                val repereSectie = extindeRetetaCuFaze(retetaBOM).filter { it["atelierAsociat"]?.toString() == atCod }
                                 if (atCod == "Atelier4") {
                                     val realizatScaune = istoricFiltratDinamice.filter { it["articolId"]?.toString() == modelId && it["atelier"]?.toString() == "Atelier4" }.sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
                                     val pro = if (cantitateTintaScaune > 0) (realizatScaune.toFloat() / cantitateTintaScaune).coerceIn(0f, 1f) else 0f

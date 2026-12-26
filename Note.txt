@@ -1,0 +1,4 @@
+Ori de câte ori aduci modificări aplicației în Android Studio și vrei să actualizezi site-ul live, trebuie doar să rulezi din nou aceste două comenzi în terminal:
+1. .\gradlew :webApp:wasmJsBrowserDistribution (recompilează codul proaspăt)
+2. firebase deploy (încarcă noile fișiere pe internet)
+Dă un click pe link-ul tău în browser. Se încarcă corect interfața aplicației sau îți apare vreo eroare albă pe ecran în timp ce încearcă să pornească?

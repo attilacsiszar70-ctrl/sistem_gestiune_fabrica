@@ -536,7 +536,7 @@ fun CardReperAudit(reper: ReperAuditInfo, cantitateScaunePlan: Int) {
             if (reper.subansambluDestinatie.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("🔗 Destinație (Următoarea etapă): ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.DarkGray)
+                    Text("🔗 Destinație: ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.DarkGray)
                     Text(
                         text = reper.subansambluDestinatie,
                         fontSize = 11.sp,

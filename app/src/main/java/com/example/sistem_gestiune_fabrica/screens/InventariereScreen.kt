@@ -130,8 +130,7 @@ fun InventariereScreen(
 
                 val retetaBOM = comanda["retetaBOM"] as? List<Any> ?: emptyList()
 
-                retetaBOM.forEach { nod ->
-                    val comp = nod as? Map<String, Any> ?: emptyMap()
+                extindeRetetaCuFaze(retetaBOM).forEach { comp ->
                     val reperId = comp["reperId"]?.toString() ?: ""
                     val denumirePiesa = comp["denumirePiesa"]?.toString() ?: reperId.uppercase()
                     val atelierPiesa = comp["atelierAsociat"]?.toString() ?: "Atelier1"
@@ -149,16 +148,23 @@ fun InventariereScreen(
                         ?: (listaStocuriFaze.find { it["idDoc"] == reperId }?.get("stocDisponibil") as? Long)?.toInt()) ?: 0
                     
                     // Calculăm stocul teoretic: realizat - consumat
-                    val realizat = istoricRaportariPersonale
+                    val raportariPiesa = istoricRaportariPersonale
                         .filter { it["articolId"]?.toString() == reperId && it["atelier"]?.toString() == atelierPiesa }
-                        .sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
+                    val realizat = raportariPiesa.sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
                     
                     // Calculăm consumul pe baza raportărilor din Atelier4 (ambalare)
                     val raportariAtelier4 = istoricRaportariPersonale
-                        .filter { it["atelier"]?.toString() == "Atelier4" && (it["articolId"]?.toString() == modelId || it["modelId"]?.toString() == modelId) }
-                        .sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
+                        .filter { it["atelier"]?.toString() == "Atelier4" && it["esteFazaIntermediara"] != true && (it["articolId"]?.toString() == modelId || it["modelId"]?.toString() == modelId) }
+                        .sumOf { cantitateCuConsum(it) }
                     
-                    val consumat = raportariAtelier4 * cantitateNecesaraPerScaun
+                    // O fază intermediară este consumată de faza următoare, nu de ambalare
+                    val consumat = if (comp["esteFazaIntermediara"] == true) {
+                        istoricRaportariPersonale
+                            .filter { it["consumaFazaId"]?.toString() == reperId && it["atelier"]?.toString() == atelierPiesa }
+                            .sumOf { cantitateCuConsum(it) }
+                    } else {
+                        raportariAtelier4 * cantitateNecesaraPerScaun
+                    }
                     val stocTeoretic = realizat - consumat
 
                     lista.add(
@@ -169,7 +175,9 @@ fun InventariereScreen(
                             modelNume = modelNume,
                             stocTeoretic = stocTeoretic,
                             stocCurent = stocCurent,
-                            diferenta = stocCurent - stocTeoretic
+                            diferenta = stocCurent - stocTeoretic,
+                            realizat = realizat,
+                            neconforme = raportariPiesa.sumOf { cantitateNeconforma(it) }
                         )
                     )
                 }
@@ -193,82 +201,42 @@ fun InventariereScreen(
             var page = pdfDocument.startPage(pageInfo)
             var canvas = page.canvas
 
-            val paintHeader = Paint().apply {
-                color = AndroidColor.rgb(0, 131, 143)
-                textSize = 17f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            fun creion(culoare: Int, marime: Float, bold: Boolean = false, laDreapta: Boolean = false) = Paint().apply {
+                color = culoare
+                textSize = marime
+                typeface = Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                textAlign = if (laDreapta) Paint.Align.RIGHT else Paint.Align.LEFT
                 isAntiAlias = true
             }
-            val paintSub = Paint().apply {
-                color = AndroidColor.DKGRAY
-                textSize = 10f
-                isAntiAlias = true
-            }
-            val paintTableHeader = Paint().apply {
-                color = AndroidColor.BLACK
-                textSize = 10f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                isAntiAlias = true
-            }
-            val paintText = Paint().apply {
-                color = AndroidColor.BLACK
-                textSize = 9.5f
-                isAntiAlias = true
-            }
-            val paintTextBold = Paint().apply {
-                color = AndroidColor.BLACK
-                textSize = 9.5f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                isAntiAlias = true
-            }
-            val paintTextRosuBold = Paint().apply {
-                color = AndroidColor.rgb(211, 47, 47) // Roșu pentru cantitate neconfirmată / respins
-                textSize = 9.5f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                isAntiAlias = true
-            }
-            val paintStatusRosu = Paint().apply {
-                color = AndroidColor.rgb(211, 47, 47) // Roșu pentru text "RESPINS"
-                textSize = 9.5f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                isAntiAlias = true
-            }
-            val paintStatusVerde = Paint().apply {
-                color = AndroidColor.rgb(46, 125, 50) // Verde pentru confirmat
-                textSize = 9.5f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                isAntiAlias = true
-            }
+            val negru = AndroidColor.BLACK
+            val turcoaz = AndroidColor.rgb(0, 131, 143)
+            val portocaliu = AndroidColor.rgb(230, 81, 0)
+            val verde = AndroidColor.rgb(46, 125, 50)
+            val rosu = AndroidColor.rgb(211, 47, 47)
+
+            val paintHeader = creion(turcoaz, 17f, bold = true)
+            val paintSub = creion(AndroidColor.DKGRAY, 10f)
+            val paintCap = creion(negru, 9.5f, bold = true)
+            val paintCapDreapta = creion(negru, 9.5f, bold = true, laDreapta = true)
+            val paintText = creion(negru, 9.5f)
+            val paintModelHeader = creion(portocaliu, 11f, bold = true)
+            val paintModelHeaderBg = Paint().apply { color = AndroidColor.rgb(255, 243, 224) }
+            val paintTotalBg = Paint().apply { color = AndroidColor.rgb(224, 242, 241) }
             val paintLinie = Paint().apply {
                 color = AndroidColor.LTGRAY
                 strokeWidth = 1f
             }
 
-            val paintLinieAccent = Paint().apply {
-                color = AndroidColor.rgb(0, 131, 143)
-                strokeWidth = 1f
-            }
-            val paintSubtotalText = Paint().apply {
-                color = AndroidColor.rgb(0, 105, 92) // Verde petrol
-                textSize = 10f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                isAntiAlias = true
-            }
-            val paintSubtotalValoare = Paint().apply {
-                color = AndroidColor.rgb(0, 131, 143)
-                textSize = 10.5f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                isAntiAlias = true
-            }
+            // Marginea din dreapta a coloanelor numerice; operatorul începe la xOperator
+            val xInitial = 290f
+            val xZone = 350f
+            val xFinal = 405f
+            val xDiferenta = 460f
+            val xOperator = 470f
 
-            val paintModelHeader = Paint().apply {
-                color = AndroidColor.rgb(230, 81, 0) // Portocaliu închis / maroniu distinct
-                textSize = 11.5f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                isAntiAlias = true
-            }
-            val paintModelHeaderBg = Paint().apply {
-                color = AndroidColor.rgb(255, 243, 224) // Fundal subtil portocaliu deschis
+            fun incape(text: String, latime: Float, p: Paint): String {
+                if (p.measureText(text) <= latime) return text
+                return text.take(p.breakText(text, true, latime - p.measureText(".."), null)) + ".."
             }
 
             val dataGenerare = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).apply {
@@ -278,18 +246,25 @@ fun InventariereScreen(
             var y = 45f
 
             fun deseneazaCapTabel(c: Canvas, startY: Float): Float {
-                var curY = startY
-                c.drawText("Nr.", 35f, curY, paintTableHeader)
-                c.drawText("Denumire Piesă / Reper", 55f, curY, paintTableHeader)
-                c.drawText("Model / Produs", 205f, curY, paintTableHeader)
-                c.drawText("Zonă / Observație", 305f, curY, paintTableHeader)
-                c.drawText("Cant. Inițială", 405f, curY, paintTableHeader)
-                c.drawText("Numărat", 465f, curY, paintTableHeader)
-                c.drawText("Stare", 520f, curY, paintTableHeader)
-                curY += 8f
-                c.drawLine(35f, curY, 560f, curY, paintLinie)
-                curY += 16f
-                return curY
+                c.drawText("Nr.", 35f, startY, paintCap)
+                c.drawText("Denumire piesă", 58f, startY, paintCap)
+                c.drawText("Cant. inițială", xInitial, startY, paintCapDreapta)
+                c.drawText("Total zone", xZone, startY, paintCapDreapta)
+                c.drawText("Stoc final", xFinal, startY, paintCapDreapta)
+                c.drawText("Diferență", xDiferenta, startY, paintCapDreapta)
+                c.drawText("Operator", xOperator, startY, paintCap)
+                c.drawLine(35f, startY + 8f, 560f, startY + 8f, paintLinie)
+                return startY + 24f
+            }
+
+            fun deseneazaCifre(piese: List<PiesaInventariata>, bold: Boolean) {
+                val diferenta = piese.sumOf { it.diferenta }
+                val paintCifra = creion(negru, 9.5f, bold, laDreapta = true)
+                val culoareDiferenta = if (diferenta < 0) rosu else if (diferenta > 0) verde else negru
+                canvas.drawText("${piese.sumOf { it.cantitateInitiala }}", xInitial, y, paintCifra)
+                canvas.drawText("${piese.sumOf { it.totalZone }}", xZone, y, paintCifra)
+                canvas.drawText("${piese.sumOf { it.stocFinal }}", xFinal, y, paintCifra)
+                canvas.drawText(if (diferenta > 0) "+$diferenta" else "$diferenta", xDiferenta, y, creion(culoareDiferenta, 9.5f, bold = true, laDreapta = true))
             }
 
             fun deseneazaSubsol(c: Canvas, paginaCurenta: Int) {
@@ -331,130 +306,57 @@ fun InventariereScreen(
 
             y = deseneazaCapTabel(canvas, y)
 
-            if (elementeInventar.isEmpty()) {
+            val piese = totalizeazaPiese(elementeInventar)
+            if (piese.isEmpty()) {
                 canvas.drawText("Nu există înregistrări în fișa de inventariere selectată.", 35f, y, paintText)
                 y += 20f
             } else {
-                // 1. Grupăm mai întâi pe Model/Produs, sortate alfabetic
-                val grupatePeModel = elementeInventar.groupBy { prop ->
-                    val m = prop["modelNume"]?.toString()?.trim() ?: ""
-                    m.ifEmpty { "Model Nespecificat" }
-                }.toSortedMap()
+                val grupatePeModel = piese.groupBy { it.model }.toSortedMap()
+                var numarRand = 1
 
-                var indexGlobal = 1
-
-                grupatePeModel.forEach { (numeModel, elementeModel) ->
-                    // Verificăm dacă avem loc pentru header-ul de model + cel puțin un rând
+                grupatePeModel.forEach { (numeModel, pieseModel) ->
                     verificaSiSchimbaPagina(50f)
+                    canvas.drawRect(35f, y - 11f, 560f, y + 5f, paintModelHeaderBg)
+                    canvas.drawText(incape("MODEL: ${numeModel.uppercase()}", 515f, paintModelHeader), 40f, y, paintModelHeader)
+                    y += 20f
 
-                    // Header secțiune Model / Produs
-                    canvas.drawRect(35f, y - 11f, 560f, y + 4f, paintModelHeaderBg)
-                    canvas.drawText("📦 MODEL: ${numeModel.uppercase()}", 40f, y, paintModelHeader)
-                    y += 6f
-                    canvas.drawLine(35f, y, 560f, y, paintLinieAccent)
-                    y += 14f
-
-                    // 2. În interiorul modelului, grupăm pe piese unice (reperId + denumire + atelier)
-                    val grupatePePiesa = elementeModel.groupBy { prop ->
-                        val rId = prop["reperId"]?.toString() ?: ""
-                        val d = prop["denumirePiesa"]?.toString() ?: rId
-                        val at = prop["atelier"]?.toString() ?: ""
-                        "$rId|$d|$at"
+                    // Un singur rând pentru fiecare piesă, cu toate zonele adunate
+                    pieseModel.forEach { piesa ->
+                        val inaltimeOperatori = (piesa.operatori.size - 1).coerceAtLeast(0) * 11f
+                        verificaSiSchimbaPagina(20f + inaltimeOperatori)
+                        canvas.drawText("$numarRand.", 35f, y, paintSub)
+                        canvas.drawText(incape(piesa.denumire, 165f, paintText), 58f, y, paintText)
+                        deseneazaCifre(listOf(piesa), bold = false)
+                        piesa.operatori.forEachIndexed { i, nume ->
+                            canvas.drawText(incape(nume, 90f, paintText), xOperator, y + i * 11f, paintText)
+                        }
+                        y += inaltimeOperatori + 5f
+                        canvas.drawLine(35f, y, 560f, y, paintLinie)
+                        y += 14f
+                        numarRand++
                     }
 
-                    grupatePePiesa.forEach { (_, listaInregistrariPiesa) ->
-                        val denumire = listaInregistrariPiesa.firstOrNull()?.get("denumirePiesa")?.toString()
-                            ?: listaInregistrariPiesa.firstOrNull()?.get("reperId")?.toString() ?: "-"
-                        val model = listaInregistrariPiesa.firstOrNull()?.get("modelNume")?.toString() ?: numeModel
-
-                        // Afișăm fiecare zonă / înregistrare a acestei piese
-                        listaInregistrariPiesa.forEach { prop ->
-                            verificaSiSchimbaPagina(20f)
-
-                            val zona = prop["zona"]?.toString() ?: "General"
-                            val cant = (prop["cantitateGasitaInZona"] as? Number)?.toInt()
-                                ?: (prop["stocNou"] as? Number)?.toInt() ?: 0
-                            val cantInitiala = (prop["stocVechi"] as? Number)?.toInt()
-                                ?: (prop["stocTeoretic"] as? Number)?.toInt() ?: 0
-                            val tip = prop["tipActiune"]?.toString() ?: "SETEAZA_TOTAL"
-                            val stare = prop["status"]?.toString() ?: "in_asteptare"
-                            val esteConfirmat = stare == "confirmat"
-                            val stareText = if (esteConfirmat) "CONFIRMAT" else "RESPINS"
-
-                            canvas.drawText("$indexGlobal.", 35f, y, paintSub)
-
-                            val denumireScurta = if (denumire.length > 23) denumire.take(22) + ".." else denumire
-                            val modelScurt = if (model.length > 16) model.take(15) + ".." else model
-                            val zonaScurta = if (zona.length > 15) zona.take(14) + ".." else zona
-
-                            canvas.drawText(denumireScurta, 55f, y, paintText)
-                            canvas.drawText(modelScurt, 205f, y, paintText)
-                            canvas.drawText(zonaScurta, 305f, y, paintText)
-                            canvas.drawText("$cantInitiala buc", 405f, y, paintText)
-
-                            val semn = if (tip == "ADAUGA") "+$cant buc" else "$cant buc"
-                            val paintCantitateAplicat = if (esteConfirmat) paintTextBold else paintTextRosuBold
-                            val paintStareAplicat = if (esteConfirmat) paintStatusVerde else paintStatusRosu
-
-                            canvas.drawText(semn, 465f, y, paintCantitateAplicat)
-                            canvas.drawText(stareText, 520f, y, paintStareAplicat)
-
-                            y += 5f
-                            canvas.drawLine(35f, y, 560f, y, paintLinie)
-                            y += 14f
-                            indexGlobal++
-                        }
-
-                        // Calculăm valorile pentru rândul de subtotal al piesei
-                        val reperIdPiesa = listaInregistrariPiesa.firstOrNull()?.get("reperId")?.toString() ?: ""
-                        val atelierPiesa = listaInregistrariPiesa.firstOrNull()?.get("atelier")?.toString() ?: ""
-                        val idDocStocPiesa = "${reperIdPiesa}_$atelierPiesa"
-
-                        val stocFizicActualBaza = ((listaStocuriFaze.find { it["idDoc"] == idDocStocPiesa }?.get("stocDisponibil") as? Long)?.toInt()
-                            ?: (listaStocuriFaze.find { it["idDoc"] == reperIdPiesa }?.get("stocDisponibil") as? Long)?.toInt())
-                            ?: listaInregistrariPiesa.lastOrNull { it["status"]?.toString() == "confirmat" }?.let {
-                                (it["stocNou"] as? Number)?.toInt() ?: (it["cantitateGasitaInZona"] as? Number)?.toInt()
-                            }
-                            ?: (listaInregistrariPiesa.lastOrNull()?.get("stocVechi") as? Number)?.toInt()
-                            ?: 0
-
-                        val totalNumaratConfirmatPiesa = listaInregistrariPiesa
-                            .filter { it["status"]?.toString() == "confirmat" }
-                            .sumOf { (it["cantitateGasitaInZona"] as? Number)?.toInt() ?: (it["stocNou"] as? Number)?.toInt() ?: 0 }
-
+                    if (grupatePeModel.size > 1) {
                         verificaSiSchimbaPagina(25f)
-                        val denumireScurtaSub = if (denumire.length > 20) denumire.take(19) + ".." else denumire
-                        canvas.drawText("Subtotal '$denumireScurtaSub' (${listaInregistrariPiesa.size} zone):", 35f, y, paintSubtotalText)
-                        canvas.drawText("Stoc Fizic Actual: $stocFizicActualBaza BUC   |   Confirmat în fișă: $totalNumaratConfirmatPiesa BUC", 230f, y, paintSubtotalValoare)
-
-                        y += 5f
-                        canvas.drawLine(35f, y, 560f, y, paintLinieAccent)
-                        y += 15f
+                        canvas.drawText("Total model", 58f, y, paintCap)
+                        deseneazaCifre(pieseModel, bold = true)
+                        y += 24f
                     }
-
-                    // Total bucăți confirmate pe acest model
-                    val totalBucatiModelConfirmate = elementeModel
-                        .filter { it["status"]?.toString() == "confirmat" }
-                        .sumOf {
-                            (it["cantitateGasitaInZona"] as? Number)?.toInt()
-                                ?: (it["stocNou"] as? Number)?.toInt() ?: 0
-                        }
-                    verificaSiSchimbaPagina(25f)
-                    canvas.drawText("Total confirmat model '$numeModel': $totalBucatiModelConfirmate BUC", 280f, y, paintModelHeader)
-                    y += 18f
                 }
+
+                verificaSiSchimbaPagina(30f)
+                y += 6f
+                canvas.drawRect(35f, y - 14f, 560f, y + 8f, paintTotalBg)
+                canvas.drawText("TOTAL GENERAL (buc)", 40f, y, paintCap)
+                deseneazaCifre(piese, bold = true)
+                y += 26f
             }
 
-            // Total bucăți confirmate în fișă
-            verificaSiSchimbaPagina(35f)
-            y += 10f
-            val totalBucatiConfirmate = elementeInventar
-                .filter { it["status"]?.toString() == "confirmat" }
-                .sumOf {
-                    (it["cantitateGasitaInZona"] as? Number)?.toInt()
-                        ?: (it["stocNou"] as? Number)?.toInt() ?: 0
-                }
-            canvas.drawText("TOTAL PIESE CONFIRMATE ÎN FIȘĂ: $totalBucatiConfirmate BUC", 120f, y, paintHeader)
+            val neconfirmate = elementeInventar.count { it["status"]?.toString() != "confirmat" }
+            if (neconfirmate > 0) {
+                verificaSiSchimbaPagina(20f)
+                canvas.drawText("Înregistrări neconfirmate sau respinse, neincluse în calcul: $neconfirmate", 35f, y, paintSub)
+            }
 
             // Subsol ultima pagină
             deseneazaSubsol(canvas, nrPagina)
@@ -1086,6 +988,7 @@ fun StocInventariereCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = stoc.denumirePiesa, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF212529))
                     Text(text = "${stoc.modelNume} | ${stoc.atelier}", fontSize = 14.sp, color = Color.Gray)
+                    TextNeconforme(stoc.neconforme, stoc.realizat)
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -1465,5 +1368,49 @@ data class StocInventariere(
     val modelNume: String,
     val stocTeoretic: Int,
     val stocCurent: Int,
-    val diferenta: Int
+    val diferenta: Int,
+    val realizat: Int = 0,
+    val neconforme: Int = 0
 )
+
+/** O piesă din fișa de inventariere, cu toate zonele numărate adunate. */
+data class PiesaInventariata(
+    val denumire: String,
+    val model: String,
+    val cantitateInitiala: Int,
+    val totalZone: Int,
+    val stocFinal: Int,
+    val operatori: List<String>
+) {
+    val diferenta: Int get() = stocFinal - cantitateInitiala
+}
+
+/**
+ * Adună înregistrările confirmate într-un singur rând pe piesă și atelier.
+ * Cantitatea inițială este stocul dinaintea primei înregistrări, iar stocul final cel de după ultima.
+ */
+fun totalizeazaPiese(inregistrari: List<Map<String, Any>>): List<PiesaInventariata> {
+    fun Map<String, Any>.numar(vararg chei: String) = chei.firstNotNullOfOrNull { (this[it] as? Number)?.toInt() } ?: 0
+    fun Map<String, Any>.text(cheie: String) = this[cheie]?.toString()?.trim().orEmpty()
+
+    return inregistrari
+        .filter { it.text("status") == "confirmat" }
+        .sortedBy { (it["timestamp"] as? Number)?.toLong() ?: 0L }
+        .groupBy { it.text("reperId").ifEmpty { it.text("denumirePiesa") } to it.text("atelier") }
+        .map { (cheie, lista) ->
+            PiesaInventariata(
+                denumire = lista.last().text("denumirePiesa").ifEmpty { cheie.first.ifEmpty { "-" } },
+                model = lista.map { it.text("modelNume") }.filter { it.isNotEmpty() }.distinct().sorted()
+                    .joinToString(", ").ifEmpty { "Model nespecificat" },
+                cantitateInitiala = lista.first().numar("stocVechi", "stocTeoretic"),
+                // „Stoc total absolut” înlocuiește zonele numărate înainte, „Adaugă zonă” se adună la ele
+                totalZone = lista.fold(0) { total, i ->
+                    val cantitate = i.numar("cantitateGasitaInZona", "stocNou")
+                    if (i.text("tipActiune") == "ADAUGA") total + cantitate else cantitate
+                },
+                stocFinal = lista.last().numar("stocFinalAplicat", "stocNou", "cantitateGasitaInZona"),
+                operatori = lista.map { it.text("propusDe").ifEmpty { "-" } }.distinct()
+            )
+        }
+        .sortedBy { it.denumire.lowercase() }
+}

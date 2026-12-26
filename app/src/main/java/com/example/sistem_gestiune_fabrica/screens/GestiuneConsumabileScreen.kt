@@ -307,8 +307,8 @@ fun GestiuneConsumabileScreen(
             val rId = prod["articolId"]?.toString()?.trim()?.lowercase() ?: ""
             val dNume = prod["denumirePiesa"]?.toString()?.trim()?.lowercase() ?: ""
             val at = prod["atelier"]?.toString()?.trim()?.lowercase() ?: ""
-            val cantitateOk = (prod["cantitateOk"] as? Number)?.toDouble() ?: 0.0
-            if (cantitateOk <= 0.0) continue
+            val cantitateLucrata = cantitateCuConsum(prod).toDouble()
+            if (cantitateLucrata <= 0.0) continue
 
             // Găsim consumabilele configurate pentru această piesă
             val consumabileAsociate = hartaConsumabileNomenclator["$rId|$at"]
@@ -333,7 +333,7 @@ fun GestiuneConsumabileScreen(
                 val cUM = c["unitate"]?.toString() ?: "buc"
                 if (cNorma <= 0.0) continue
 
-                val cantitateConsumata = cantitateOk * cNorma
+                val cantitateConsumata = cantitateLucrata * cNorma
                 listaRezultate.add(
                     mapOf(
                         "tipTranzactie" to "consum",
@@ -343,7 +343,7 @@ fun GestiuneConsumabileScreen(
                         "operator" to (prod["operator"]?.toString() ?: "Operator"),
                         "reperSauModel" to (prod["denumirePiesa"]?.toString() ?: rId),
                         "articolId" to rId,
-                        "cantitatePieseProduse" to cantitateOk.toInt(),
+                        "cantitatePieseProduse" to cantitateLucrata.toInt(),
                         "timestamp" to ts,
                         "saptamana" to cheieSapt,
                         "luna" to cheieLuna

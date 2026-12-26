@@ -80,8 +80,7 @@ fun SarciniMaistriScreen(
                 val retetaBOM = comanda["retetaBOM"] as? List<Any> ?: emptyList()
                 val timestampLansareComanda = (comanda["timestampLansare"] as? Long) ?: 0L
 
-                retetaBOM.forEach { nod ->
-                    val comp = nod as? Map<String, Any> ?: emptyMap()
+                extindeRetetaCuFaze(retetaBOM).forEach { comp ->
                     val reperId = comp["reperId"]?.toString() ?: ""
                     val denumirePiesa = comp["denumirePiesa"]?.toString() ?: reperId.uppercase()
                     val atelierPiesa = comp["atelierAsociat"]?.toString() ?: "Atelier1"

@@ -31,7 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 
 data class IntrareRaportareIndividuala(
     val cantitate: Int,
-    val ora: String
+    val ora: String,
+    val neconforme: Int = 0
 )
 
 data class DetaliuPiesaOperator(
@@ -42,7 +43,8 @@ data class DetaliuPiesaOperator(
     val cantitateTotala: Int,
     val numarRaportari: Int,
     val ultimaOra: String,
-    val intrariIndividuale: List<IntrareRaportareIndividuala>
+    val intrariIndividuale: List<IntrareRaportareIndividuala>,
+    val neconforme: Int = 0
 )
 
 data class FisaOperatorZilnica(
@@ -51,8 +53,24 @@ data class FisaOperatorZilnica(
     val functie: String,
     val totalPiese: Int,
     val totalRaportari: Int,
-    val detaliiPiese: List<DetaliuPiesaOperator>
+    val detaliiPiese: List<DetaliuPiesaOperator>,
+    val totalNeconforme: Int = 0
 )
+
+// Cantitatea lucrată de operator: la fazele intermediare "cantitateOk" este 0, iar munca este în "cantitateFaza"
+private fun cantitateLucrata(raport: Map<String, Any>): Int {
+    val camp = if (raport["fazaIntermediara"] == true) "cantitateFaza" else "cantitateOk"
+    return (raport[camp] as? Long)?.toInt() ?: 0
+}
+
+private val ATELIERE_FABRICA = listOf("Atelier0", "Atelier1", "Atelier2", "Atelier3", "Atelier4")
+
+// Unele date vechi folosesc "AtelierO" (litera O) în loc de "Atelier0"
+private fun normalizeazaAtelierRaport(valoare: Any?): String {
+    val text = valoare?.toString()?.trim() ?: ""
+    return if (text.equals("AtelierO", ignoreCase = true)) "Atelier0"
+    else ATELIERE_FABRICA.firstOrNull { it.equals(text, ignoreCase = true) } ?: text
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,6 +97,7 @@ fun FisaZilnicaOperatoriScreen(
     }
     var timestampZiSelectata by remember { mutableStateOf(calendarSelectat.timeInMillis) }
     var operatorSelectatFiltru by remember { mutableStateOf("TOTS") } // "TOTS" sau username specific
+    var atelierSelectatFiltru by remember { mutableStateOf("TOATE") } // "TOATE" sau "Atelier0".."Atelier4"
     val carduriExtinse = remember { mutableStateMapOf<String, Boolean>() }
 
     // Ascultăm live datele din Firestore
@@ -181,9 +200,37 @@ fun FisaZilnicaOperatoriScreen(
                 drepturiFerestre["administrare_drepturi"]?.toString() == "true"
     }
 
+    // Atelierele pe care le poate vedea utilizatorul logat (adminul / maistrul le vede pe toate)
+    val ateliereVizibile = remember(userData, esteAdmin) {
+        val drepturiAteliere = userData["drepturiAteliere"] as? Map<*, *> ?: emptyMap<Any, Any>()
+        ATELIERE_FABRICA.filter { at ->
+            esteAdmin ||
+                    drepturiAteliere[at]?.toString() == "true" ||
+                    (at == "Atelier0" && drepturiAteliere["AtelierO"]?.toString() == "true")
+        }
+    }
+
+    // Operatorul vede raportările din atelierele lui, plus toate raportările proprii
+    val raportariVizibile = remember(raportariZiCurenta, ateliereVizibile, atelierSelectatFiltru, esteAdmin, usernameLogat) {
+        raportariZiCurenta.filter { raport ->
+            val atelier = normalizeazaAtelierRaport(raport["atelier"])
+            val esteRaportPropriu = usernameLogat.isNotEmpty() &&
+                    raport["operator"]?.toString()?.trim()?.lowercase() == usernameLogat
+            val areAcces = esteAdmin || esteRaportPropriu || atelier in ateliereVizibile
+            areAcces && (atelierSelectatFiltru == "TOATE" || atelier == atelierSelectatFiltru)
+        }
+    }
+
+    val operatoriUnici = remember(raportariVizibile) {
+        raportariVizibile.mapNotNull { it["operator"]?.toString()?.trim()?.lowercase() }.distinct().sorted()
+    }
+
+    // Dacă operatorul ales nu are raportări în ziua / atelierul curent, revenim la "Toți"
+    val operatorFiltruActiv = if (operatorSelectatFiltru in operatoriUnici) operatorSelectatFiltru else "TOTS"
+
     // Agregare pe operatori
-    val fiseOperatori = remember(raportariZiCurenta, mapUtilizatori, mapReperLaProdus, operatorSelectatFiltru, esteAdmin, usernameLogat) {
-        val grupatiPeOperator = raportariZiCurenta.groupBy {
+    val fiseOperatori = remember(raportariVizibile, mapUtilizatori, mapReperLaProdus, operatorFiltruActiv) {
+        val grupatiPeOperator = raportariVizibile.groupBy {
             it["operator"]?.toString()?.trim()?.lowercase() ?: "necunoscut"
         }
 
@@ -192,19 +239,22 @@ fun FisaZilnicaOperatoriScreen(
             val numeComplet = infoUser?.first ?: operatorUsername.replaceFirstChar { it.uppercase() }
             val functie = infoUser?.second ?: "Operator"
 
-            val totalPiese = rapoarte.sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
+            val totalPiese = rapoarte.sumOf { cantitateLucrata(it) }
             val totalRaportari = rapoarte.size
 
             // Grupăm pe piese realizate de acest operator (pe baza reperId + atelier)
             val pieseGrupate = rapoarte.groupBy {
                 val repId = it["articolId"]?.toString() ?: "Nespecificat"
                 val at = it["atelier"]?.toString() ?: "Atelier"
-                "$repId|$at"
+                val faza = if (it["fazaIntermediara"] == true) it["numeFaza"]?.toString() ?: "" else ""
+                "$repId|$at|$faza"
             }.map { (_, rapoartePiesa) ->
                 val primaFisa = rapoartePiesa.first()
                 val repId = primaFisa["articolId"]?.toString() ?: ""
-                val denumire = primaFisa["denumirePiesa"]?.toString() ?: repId
                 val atelier = primaFisa["atelier"]?.toString() ?: "Atelier"
+                val faza = if (primaFisa["fazaIntermediara"] == true) primaFisa["numeFaza"]?.toString() ?: "" else ""
+                val denumireRaport = primaFisa["denumirePiesa"]?.toString() ?: repId
+                val denumire = if (faza.isEmpty()) denumireRaport else "$denumireRaport – $faza"
 
                 // Căutăm denumirea produsului în raportările piesei sau în mapare
                 val modelGasit = rapoartePiesa.mapNotNull {
@@ -213,7 +263,7 @@ fun FisaZilnicaOperatoriScreen(
                     ?: mapReperLaProdus[repId]
                     ?: if (atelier == "Atelier0") "Semifabricat Comun" else "Produs Fabrică"
 
-                val cantitatePiesaTotala = rapoartePiesa.sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
+                val cantitatePiesaTotala = rapoartePiesa.sumOf { cantitateLucrata(it) }
                 val ultimulTs = rapoartePiesa.mapNotNull { it["timestamp"] as? Long }.maxOrNull() ?: 0L
                 val sdfOraRo = SimpleDateFormat("HH:mm", Locale.getDefault()).apply {
                     timeZone = fusOrarRo
@@ -222,10 +272,10 @@ fun FisaZilnicaOperatoriScreen(
 
                 // Extragem fiecare înregistrare individuală cronologic
                 val intrari = rapoartePiesa.sortedBy { (it["timestamp"] as? Long) ?: 0L }.map { r ->
-                    val q = (r["cantitateOk"] as? Long)?.toInt() ?: 0
+                    val q = cantitateLucrata(r)
                     val ts = (r["timestamp"] as? Long) ?: 0L
                     val o = if (ts > 0) sdfOraRo.format(Date(ts)) else "--:--"
-                    IntrareRaportareIndividuala(cantitate = q, ora = o)
+                    IntrareRaportareIndividuala(cantitate = q, ora = o, neconforme = cantitateNeconforma(r))
                 }
 
                 DetaliuPiesaOperator(
@@ -236,7 +286,8 @@ fun FisaZilnicaOperatoriScreen(
                     cantitateTotala = cantitatePiesaTotala,
                     numarRaportari = rapoartePiesa.size,
                     ultimaOra = oraStr,
-                    intrariIndividuale = intrari
+                    intrariIndividuale = intrari,
+                    neconforme = rapoartePiesa.sumOf { cantitateNeconforma(it) }
                 )
             }.sortedByDescending { it.cantitateTotala }
 
@@ -246,17 +297,15 @@ fun FisaZilnicaOperatoriScreen(
                 functie = functie,
                 totalPiese = totalPiese,
                 totalRaportari = totalRaportari,
-                detaliiPiese = pieseGrupate
+                detaliiPiese = pieseGrupate,
+                totalNeconforme = rapoarte.sumOf { cantitateNeconforma(it) }
             )
         }.sortedByDescending { it.totalPiese }
 
-        // Dacă nu este Admin, utilizatorul își vede EXCLUSIV fișa proprie
-        if (!esteAdmin) {
-            lista.filter { it.username == usernameLogat }
-        } else if (operatorSelectatFiltru == "TOTS") {
+        if (operatorFiltruActiv == "TOTS") {
             lista
         } else {
-            lista.filter { it.username == operatorSelectatFiltru.lowercase() }
+            lista.filter { it.username == operatorFiltruActiv }
         }
     }
 
@@ -264,6 +313,7 @@ fun FisaZilnicaOperatoriScreen(
     val totalPieseFabricaAzi = remember(raportariZiCurenta) {
         raportariZiCurenta.sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
     }
+    val totalNeconformeAzi = remember(raportariZiCurenta) { raportariZiCurenta.sumOf { cantitateNeconforma(it) } }
     val totalOperatoriActivi = remember(raportariZiCurenta) {
         raportariZiCurenta.mapNotNull { it["operator"]?.toString()?.trim()?.lowercase() }.distinct().size
     }
@@ -280,10 +330,6 @@ fun FisaZilnicaOperatoriScreen(
         val selCal = Calendar.getInstance(fusOrarRo).apply { timeInMillis = timestampZiSelectata }
         aziCal.get(Calendar.YEAR) == selCal.get(Calendar.YEAR) &&
                 aziCal.get(Calendar.DAY_OF_YEAR) == selCal.get(Calendar.DAY_OF_YEAR)
-    }
-
-    val operatoriUnici = remember(raportariZiCurenta) {
-        raportariZiCurenta.mapNotNull { it["operator"]?.toString()?.trim()?.lowercase() }.distinct().sorted()
     }
 
     Scaffold { innerPadding ->
@@ -416,6 +462,7 @@ fun FisaZilnicaOperatoriScreen(
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(text = "TOTAL FABRICĂ ZI", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
                                 Text(text = "$totalPieseFabricaAzi buc", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color(0xFF1B5E20))
+                                TextNeconforme(totalNeconformeAzi, totalPieseFabricaAzi)
                                 Text(text = "${raportariZiCurenta.size} raportări înregistrate", fontSize = 10.sp, color = Color.Gray)
                             }
                         }
@@ -435,8 +482,46 @@ fun FisaZilnicaOperatoriScreen(
                 }
             }
 
-            // --- FILTRU PE OPERATOR (DOAR PENTRU ADMIN) ---
-            if (esteAdmin && operatoriUnici.isNotEmpty()) {
+            // --- FILTRU PE ATELIER (doar dacă utilizatorul vede mai multe ateliere) ---
+            if (ateliereVizibile.size > 1) {
+                item(key = "filtru_ateliere") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Filtrează după atelier:",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.DarkGray
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            (listOf("TOATE") + ateliereVizibile).forEach { atelier ->
+                                FilterChip(
+                                    modifier = Modifier.weight(1f),
+                                    selected = atelierSelectatFiltru == atelier,
+                                    onClick = {
+                                        atelierSelectatFiltru = if (atelierSelectatFiltru == atelier) "TOATE" else atelier
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (atelier == "TOATE") "Toate" else atelier.replace("Atelier", "AT"),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- FILTRU PE OPERATOR ---
+            if (operatoriUnici.size > 1 || (esteAdmin && operatoriUnici.isNotEmpty())) {
                 item(key = "filtru_operatori") {
                     val coloane = 5 // Schimbă aici oricând numărul de butoane pe rând
                     val toateOptiunile = listOf("TOTS") + operatoriUnici
@@ -470,9 +555,9 @@ fun FisaZilnicaOperatoriScreen(
 
                                         FilterChip(
                                             modifier = Modifier.weight(1f),
-                                            selected = operatorSelectatFiltru == optiune,
+                                            selected = operatorFiltruActiv == optiune,
                                             onClick = {
-                                                operatorSelectatFiltru = if (esteToti || operatorSelectatFiltru == optiune) {
+                                                operatorSelectatFiltru = if (esteToti || operatorFiltruActiv == optiune) {
                                                     "TOTS"
                                                 } else {
                                                     optiune
@@ -576,6 +661,7 @@ fun FisaZilnicaOperatoriScreen(
                                     fontSize = 11.sp,
                                     color = Color.Gray
                                 )
+                                TextNeconforme(fisa.totalNeconforme, fisa.totalPiese)
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -638,7 +724,7 @@ fun FisaZilnicaOperatoriScreen(
                                             ) {
                                                 Column(modifier = Modifier.weight(1.4f)) {
                                                     Text(
-                                                        text = " ${piesa.modelProdus.uppercase()}",
+                                                        text = " ${numeProdusScurt(piesa.modelProdus).uppercase()}",
                                                         fontSize = 14.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = Color(0xFF00695C)
@@ -712,6 +798,8 @@ fun FisaZilnicaOperatoriScreen(
                                                 )
                                             }
 
+                                            TextNeconforme(piesa.neconforme, piesa.cantitateTotala, Modifier.padding(start = 4.dp, top = 4.dp))
+
                                             // Dacă reperul a fost raportat în mai multe tranșe / ore diferite în aceeași zi, afișăm istoricul defalcat
                                             if (piesa.numarRaportari > 1) {
                                                 Spacer(modifier = Modifier.height(6.dp))
@@ -725,7 +813,10 @@ fun FisaZilnicaOperatoriScreen(
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Text(
-                                                        text = "Defalcare tranșe: " + piesa.intrariIndividuale.joinToString(" + ") { "${it.cantitate} buc (${it.ora})" },
+                                                        text = "Defalcare tranșe: " + piesa.intrariIndividuale.joinToString(" + ") {
+                                                            val neconf = if (it.neconforme > 0) ", ${it.neconforme} neconforme" else ""
+                                                            "${it.cantitate} buc$neconf (${it.ora})"
+                                                        },
                                                         fontSize = 13.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = Color(0xFF33691E)

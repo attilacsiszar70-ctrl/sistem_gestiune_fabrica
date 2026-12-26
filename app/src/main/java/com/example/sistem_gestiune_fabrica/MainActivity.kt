@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,11 +21,17 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Rule
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +42,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.sistem_gestiune_fabrica.screens.*
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import kotlinx.coroutines.launch
 import java.io.File
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.FilterChip
@@ -42,47 +51,53 @@ import androidx.compose.material3.FilterChipDefaults
 
 @Composable
 fun CardSectorProgres(
-    titluCurat: String,
+    titlu: String,
+    descriere: String,
+    pictograma: ImageVector,
     procent: Float,
     textStoc: String,
     areDreptApasare: Boolean,
     onClick: () -> Unit
 ) {
+    val accent = if (areDreptApasare) Color(0xFF1B5E20) else Color(0xFF6C757D)
+    val procentSigur = if (procent.isNaN()) 0f else procent
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = areDreptApasare) { onClick() }
-            .border(
-                width = if (areDreptApasare) 1.5.dp else 0.dp,
-                color = if (areDreptApasare) Color(0xFF2E7D32) else Color.Transparent,
-                shape = RoundedCornerShape(16.dp)
-            ),
+        onClick = onClick,
+        enabled = areDreptApasare,
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (areDreptApasare) 3.dp else 1.dp)
+        colors = CardDefaults.cardColors(containerColor = Color.White, disabledContainerColor = Color.White),
+        border = BorderStroke(1.dp, if (areDreptApasare) Color(0xFF2E7D32) else Color(0xFFDEE2E6))
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = titluCurat, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF212529))
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(text = textStoc, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(if (areDreptApasare) Color(0xFFE8F5E9) else Color(0xFFF1F3F5), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(pictograma, contentDescription = null, tint = accent, modifier = Modifier.size(30.dp))
             }
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(64.dp)) {
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = titlu, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF212529))
+                Text(text = descriere, fontSize = 12.sp, lineHeight = 16.sp, color = Color(0xFF5C636A))
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(text = textStoc, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF212529))
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(56.dp)) {
                 CircularProgressIndicator(
-                    progress = if (procent.isNaN()) 0f else procent,
+                    progress = { procentSigur },
                     modifier = Modifier.fillMaxSize(),
-                    strokeWidth = 7.dp,
+                    strokeWidth = 5.dp,
                     trackColor = Color(0xFFE9ECEF),
-                    color = if (areDreptApasare) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary
+                    color = accent
                 )
-                val afisajProcent = if (procent.isNaN()) 0 else (procent * 100).toInt()
-                Text(text = "$afisajProcent%", fontSize = 13.sp, fontWeight = FontWeight.Black, color = if (areDreptApasare) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary)
+                Text(text = "${(procentSigur * 100).toInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
             }
         }
     }
@@ -90,7 +105,7 @@ fun CardSectorProgres(
 
 class MainActivity : ComponentActivity() {
     private val firestore = FirebaseFirestore.getInstance()
-    private val VERSIUNE_APP_COPTA_LOCAL = 5
+    private val VERSIUNE_APP_COPTA_LOCAL = 7
     private var idDescarcareCurenta: Long = -1
 
     private fun pornesteInstalareApk(context: Context) {
@@ -132,6 +147,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Factorul de scalare ales pe acest telefon se aplică întregii aplicații, inclusiv dialogurilor
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        ScalareEcran.configuratie(newBase)?.let { applyOverrideConfiguration(it) }
+    }
+
     // 💡 METODĂ CURĂȚATĂ COMPLET: Fără bucle de înregistrare riscante care dau erori de analiză în editor!
     override fun onCreate(bundle: Bundle?) {
         super.onCreate(bundle)
@@ -169,10 +190,9 @@ class MainActivity : ComponentActivity() {
                     var atelierTrimisLaRaportare by remember { mutableStateOf("Atelier1") }
 
                     val savedUser = prefs.getString("saved_user", "") ?: ""
-                    val savedPass = prefs.getString("saved_pass", "") ?: ""
                     val isRemembered = prefs.getBoolean("remember_me", false)
 
-                    var ecranCurent by remember { mutableStateOf(if (isRemembered && savedUser.isNotEmpty()) "PanouPrincipal" else "LoginScreen") }
+                    var ecranCurent by remember { mutableStateOf("SeConecteaza") }
                     var dateUtilizatorLogat by remember { mutableStateOf<Map<String, Any>>(emptyMap()) }
 
                     var comenziActive by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
@@ -183,7 +203,11 @@ class MainActivity : ComponentActivity() {
                     var idModelSelectatEcran by remember { mutableStateOf("") }
 
                     var utilizatorText by remember { mutableStateOf(savedUser) }
-                    var parolaText by remember { mutableStateOf(savedPass) }
+                    var parolaText by remember { mutableStateOf("") }
+                    var eroareLogin by remember { mutableStateOf("") }
+                    // Se schimbă la fiecare conectare; datele se ascultă doar cât timp cineva e conectat
+                    var uidConectat by remember { mutableStateOf<String?>(null) }
+                    val domeniu = rememberCoroutineScope()
                     var tineMinteBifa by remember { mutableStateOf(isRemembered) }
 
                     var versiuneNouaDisponibilaDeFirebase by remember { mutableStateOf(false) }
@@ -284,29 +308,31 @@ class MainActivity : ComponentActivity() {
                     }
 
                     LaunchedEffect(Unit) {
-                        if (isRemembered && savedUser.isNotEmpty()) {
-                            val userCurat = savedUser.trim().lowercase()
-                            val passCurat = savedPass.trim()
-                            firestore.collection("utilizatori_sistem").document(userCurat).get()
-                                .addOnSuccessListener { doc ->
-                                    val u = doc.getString("username")?.trim()?.lowercase() ?: doc.id.trim().lowercase()
-                                    val p = doc.get("pin")?.toString()?.trim() ?: ""
-                                    if (doc.exists() && (u == userCurat || doc.id.trim().lowercase() == userCurat) && p == passCurat) {
-                                        dateUtilizatorLogat = doc.data ?: emptyMap()
-                                    } else {
-                                        firestore.collection("utilizatori_sistem").whereEqualTo("username", savedUser.trim()).get()
-                                            .addOnSuccessListener { snap ->
-                                                val d = snap.documents.firstOrNull()
-                                                if (d != null && d.get("pin")?.toString()?.trim() == passCurat) {
-                                                    dateUtilizatorLogat = d.data ?: emptyMap()
-                                                }
-                                            }
-                                    }
-                                }
+                        // Versiunile vechi salvau PIN-ul pe telefon: îl folosim o ultimă dată, apoi îl ștergem
+                        val pinVechi = prefs.getString("saved_pass", "") ?: ""
+                        try {
+                            val user = when {
+                                !isRemembered -> { Autentificare.deconecteaza(); null }
+                                pinVechi.isNotEmpty() && Autentificare.uid == null -> Autentificare.conecteaza(firestore, savedUser, pinVechi)
+                                else -> Autentificare.reiaSesiunea(firestore)
+                            }
+                            prefs.edit().remove("saved_pass").apply()
+                            if (user != null) {
+                                dateUtilizatorLogat = user
+                                uidConectat = Autentificare.uid
+                                ecranCurent = "PanouPrincipal"
+                            } else ecranCurent = "LoginScreen"
+                        } catch (e: EroareAutentificare) {
+                            if (e.dateGresite) prefs.edit().remove("saved_pass").apply()
+                            eroareLogin = e.message.orEmpty()
+                            ecranCurent = "LoginScreen"
                         }
                     }
-                    LaunchedEffect(Unit) {
-                        firestore.collection("comenzi_productie").addSnapshotListener { snapshot, _ ->
+                    var utilajeHarta by remember { mutableStateOf<List<UtilajModel>>(emptyList()) }
+                    DisposableEffect(uidConectat) {
+                        val ascultari = mutableListOf<ListenerRegistration>()
+                        if (uidConectat != null) {
+                        ascultari += firestore.collection("comenzi_productie").addSnapshotListener { snapshot, _ ->
                             if (snapshot != null) {
                                 val list = snapshot.documents.map { (it.data ?: emptyMap<String, Any>()) + ("idDoc" to it.id) }
                                 comenziActive = list
@@ -316,23 +342,34 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        firestore.collection("stocuri_faze").addSnapshotListener { snapshot, _ ->
+                        ascultari += firestore.collection("stocuri_faze").addSnapshotListener { snapshot, _ ->
                             if (snapshot != null) {
                                 listaStocuriFaze = snapshot.documents.map {
                                     (it.data ?: emptyMap<String, Any>()) + ("idDocStoc" to it.id) + ("idDoc" to it.id)
                                 }
                             }
                         }
-                        firestore.collection("istoric_productie").addSnapshotListener { snapshot, _ ->
+                        ascultari += firestore.collection("istoric_productie").addSnapshotListener { snapshot, _ ->
                             if (snapshot != null) istoricProductieTotal = snapshot.documents.map { it.data ?: emptyMap() }
                         }
-                        firestore.collection("tranzactii_cerneluri")
+                        ascultari += firestore.collection("harta_utilaje").addSnapshotListener { snapshot, _ ->
+                            if (snapshot != null) utilajeHarta = snapshot.documents.mapNotNull { doc -> doc.data?.let { citesteUtilaj(doc.id, it) } }
+                        }
+                        ascultari += firestore.collection("tranzactii_cerneluri")
                             .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
                             .addSnapshotListener { snapshot, _ ->
                                 if (snapshot != null) {
                                     tranzactiiCerneluri = snapshot.documents.map { (it.data ?: emptyMap<String, Any>()) + ("idDoc" to it.id) }
                                 }
                             }
+                        }
+                        onDispose { ascultari.forEach { it.remove() } }
+                    }
+                    val mentenanteDeFacut = remember(utilajeHarta, comenziActive, istoricProductieTotal, dateUtilizatorLogat) {
+                        if (vedeAvertizareaMentenanta(dateUtilizatorLogat)) mentenanteScadente(utilajeHarta, comenziActive, istoricProductieTotal) else emptyList()
+                    }
+                    val sculeDeFacut = remember(utilajeHarta, comenziActive, istoricProductieTotal, dateUtilizatorLogat) {
+                        sculeScadente(dateUtilizatorLogat, utilajeHarta, comenziActive, istoricProductieTotal)
                     }
                     val loturiActiveInLucru = comenziActive.filter { it["stare"]?.toString() == "In Lucru" }
                     val comandaVizualizataAcum = loturiActiveInLucru.find { it["modelId"]?.toString() == idModelSelectatEcran } ?: loturiActiveInLucru.firstOrNull()
@@ -349,18 +386,18 @@ class MainActivity : ComponentActivity() {
                                     val idArticol = document["articolId"]?.toString() ?: ""
                                     val idModel = document["modelId"]?.toString() ?: ""
                                     val ts = (document["timestamp"] as? Long) ?: 0L
-                                    matchAtelier && (idArticol == modelIdScaun || idModel == modelIdScaun) && ts >= timestampLansareComanda
+                                    matchAtelier && document["esteFazaIntermediara"] != true && (idArticol == modelIdScaun || idModel == modelIdScaun) && ts >= timestampLansareComanda
                                 }
                                 .sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
                             val pro = (realizatScauneIstoric.toFloat() / cantitateScauneTinta).coerceIn(0f, 1f)
-                            return Pair(pro, "$realizatScauneIstoric / $cantitateScauneTinta buc ambalate complet")
+                            return Pair(pro, "$realizatScauneIstoric / $cantitateScauneTinta buc ambalate")
                         }
                         val retetaBOMAList = planRef["retetaBOM"] as? List<*> ?: emptyList<Any>()
 
                         var totalTintaPieseInitiala = 0
                         var totalRaportatPieseAtelierPlatit = 0
                         var aGasitPieseInReteta = false
-                        for (obiectInReteta in retetaBOMAList) {
+                        for (obiectInReteta in com.example.sistem_gestiune_fabrica.screens.extindeRetetaCuFaze(retetaBOMAList)) {
                             val comp = obiectInReteta as? Map<*, *> ?: continue
                             val sectorAsociat = (comp["atelierAsociat"]?.toString() ?: "").trim()
                             val apartineAcestuiAtelier = if (atelierCod == "Atelier1") {
@@ -409,6 +446,7 @@ class MainActivity : ComponentActivity() {
                         val tsLansare = (comandaVizualizataAcum["timestampLansare"] as? Long) ?: 0L
                         val realizatScauneIstoric = istoricProductieTotal.filter {
                             (it["articolId"]?.toString() == mId || it["modelId"]?.toString() == mId) &&
+                            it["esteFazaIntermediara"] != true &&
                             it["atelier"]?.toString() == "Atelier4" &&
                             ((it["timestamp"] as? Long) ?: 0L) >= tsLansare
                         }.sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
@@ -489,9 +527,7 @@ class MainActivity : ComponentActivity() {
                                 pieseComerciale[modelId.lowercase()] = "Produs Finit ($modelNumeComercial)"
                             }
 
-                            val bom = (comanda["retetaBOM"] as? List<*>) ?: emptyList<Any>()
-                            bom.forEach { nod ->
-                                val nodMap = nod as? Map<*, *> ?: return@forEach
+                            com.example.sistem_gestiune_fabrica.screens.extindeRetetaCuFaze(comanda["retetaBOM"] as? List<*>).forEach { nodMap ->
                                 val rId = nodMap["reperId"]?.toString()?.trim() ?: ""
                                 val denumireCom = nodMap["denumirePiesa"]?.toString()?.trim() ?: ""
                                 val at = nodMap["atelierAsociat"]?.toString()?.trim() ?: ""
@@ -570,6 +606,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     when (ecranCurent) {
+                        "SeConecteaza" -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = VerdeMeniu) }
                         "LoginScreen" -> {
                             Column(modifier = Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("SISTEM INTEGRAT FABRICĂ", fontSize = 24.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
@@ -604,7 +641,6 @@ class MainActivity : ComponentActivity() {
                                     Text("Ține-mă minte", fontSize = 14.sp)
                                 }
                                 var seIncarcaLogin by remember { mutableStateOf(false) }
-                                var eroareLogin by remember { mutableStateOf("") }
 
                                 if (eroareLogin.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(8.dp))
@@ -626,92 +662,24 @@ class MainActivity : ComponentActivity() {
                                             eroareLogin = "Introduceți utilizatorul și codul PIN!"
                                             return@Button
                                         }
-
                                         seIncarcaLogin = true
                                         eroareLogin = ""
-
-                                        val proceseazaAutentificare = { docGasit: com.google.firebase.firestore.DocumentSnapshot ->
-                                            dateUtilizatorLogat = (docGasit.data ?: emptyMap()) + ("idDoc" to docGasit.id)
-                                            val ed = prefs.edit()
-                                            if (tineMinteBifa) {
-                                                ed.putString("saved_user", uIn)
-                                                ed.putString("saved_pass", pIn)
-                                                ed.putBoolean("remember_me", true)
-                                            } else {
-                                                ed.clear()
-                                            }
-                                            ed.apply()
-                                            seIncarcaLogin = false
-                                            ecranCurent = "PanouPrincipal"
-                                        }
-
-                                        // 1. Încercare directă pe document ID (foarte rapidă și permisă pe reguli specifice de document)
-                                        firestore.collection("utilizatori_sistem").document(uIn).get()
-                                            .addOnSuccessListener { docDirect ->
-                                                val p = docDirect.get("pin")?.toString()?.trim() ?: ""
-                                                if (docDirect.exists() && p == pIn) {
-                                                    proceseazaAutentificare(docDirect)
-                                                } else {
-                                                    // 2. Căutare după câmpul "username"
-                                                    firestore.collection("utilizatori_sistem").whereEqualTo("username", uIn).get()
-                                                        .addOnSuccessListener { snap1 ->
-                                                            val d1 = snap1.documents.firstOrNull { it.get("pin")?.toString()?.trim() == pIn }
-                                                            if (d1 != null) {
-                                                                proceseazaAutentificare(d1)
-                                                            } else {
-                                                                // Încercăm și cu majuscule/exact cum a fost introdus
-                                                                val uOriginal = utilizatorText.trim()
-                                                                firestore.collection("utilizatori_sistem").whereEqualTo("username", uOriginal).get()
-                                                                    .addOnSuccessListener { snapOrig ->
-                                                                        val dOrig = snapOrig.documents.firstOrNull { it.get("pin")?.toString()?.trim() == pIn }
-                                                                        if (dOrig != null) {
-                                                                            proceseazaAutentificare(dOrig)
-                                                                        } else {
-                                                                            // 3. Fallback pe colecția legacy "utilizatori"
-                                                                            firestore.collection("utilizatori").document(uIn).get()
-                                                                                .addOnSuccessListener { docLegacy ->
-                                                                                    val pLeg = docLegacy.get("pin")?.toString()?.trim() ?: ""
-                                                                                    if (docLegacy.exists() && pLeg == pIn) {
-                                                                                        proceseazaAutentificare(docLegacy)
-                                                                                    } else {
-                                                                                        firestore.collection("utilizatori").whereEqualTo("username", uOriginal).get()
-                                                                                            .addOnSuccessListener { snapLeg ->
-                                                                                                val dLeg = snapLeg.documents.firstOrNull { it.get("pin")?.toString()?.trim() == pIn }
-                                                                                                if (dLeg != null) {
-                                                                                                    proceseazaAutentificare(dLeg)
-                                                                                                } else {
-                                                                                                    seIncarcaLogin = false
-                                                                                                    eroareLogin = "Utilizator sau PIN incorect!"
-                                                                                                }
-                                                                                            }
-                                                                                            .addOnFailureListener {
-                                                                                                seIncarcaLogin = false
-                                                                                                eroareLogin = "Utilizator sau PIN incorect!"
-                                                                                            }
-                                                                                    }
-                                                                                }
-                                                                                .addOnFailureListener {
-                                                                                    seIncarcaLogin = false
-                                                                                    eroareLogin = "Utilizator sau PIN incorect!"
-                                                                                }
-                                                                        }
-                                                                    }
-                                                                    .addOnFailureListener {
-                                                                        seIncarcaLogin = false
-                                                                        eroareLogin = "Utilizator sau PIN incorect!"
-                                                                    }
-                                                            }
-                                                        }
-                                                        .addOnFailureListener { err ->
-                                                            seIncarcaLogin = false
-                                                            eroareLogin = "Eroare permisiuni: ${err.localizedMessage}"
-                                                        }
-                                                }
-                                            }
-                                            .addOnFailureListener { err ->
+                                        domeniu.launch {
+                                            try {
+                                                dateUtilizatorLogat = Autentificare.conecteaza(firestore, uIn, pIn)
+                                                // PIN-ul nu se salvează pe telefon; sesiunea este păstrată de Firebase
+                                                prefs.edit().clear().apply {
+                                                    if (tineMinteBifa) putString("saved_user", uIn).putBoolean("remember_me", true)
+                                                }.apply()
+                                                parolaText = ""
+                                                uidConectat = Autentificare.uid
+                                                ecranCurent = "PanouPrincipal"
+                                            } catch (e: EroareAutentificare) {
+                                                eroareLogin = e.message.orEmpty()
+                                            } finally {
                                                 seIncarcaLogin = false
-                                                eroareLogin = "Eroare acces: ${err.localizedMessage}"
                                             }
+                                        }
                                     },
                                     enabled = !seIncarcaLogin,
                                     modifier = Modifier.fillMaxWidth().height(50.dp)
@@ -725,33 +693,38 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         "PanouPrincipal" -> {
-                            Scaffold(
-                                bottomBar = {
-                                    Box(modifier = Modifier.fillMaxWidth().background(Color.White).border(1.dp, Color.LightGray.copy(alpha = 0.3f)).padding(16.dp), contentAlignment = Alignment.Center) {
-                                        Button(
-                                            onClick = {
-                                                dateUtilizatorLogat = emptyMap()
-                                                val ed = prefs.edit()
-                                                ed.clear()
-                                                ed.apply()
-                                                utilizatorText = ""
-                                                parolaText = ""
-                                                idModelSelectatEcran = ""
-                                                ecranCurent = "LoginScreen"
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC3545)),
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.fillMaxWidth().height(46.dp)
-                                        ) { Text("DECONECTARE / SCHIMBĂ OPERATORUL 🚪", fontWeight = FontWeight.Black, fontSize = 14.sp) }
-                                    }
-                                }
-                            ) { innerPadding ->
+                            Scaffold { innerPadding ->
                                 LazyColumn(modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                     item {
-                                        Text(text = "MONITORIZARE FABRICĂ LIVE", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color(0xFF0D6EFD))
                                         val numeUser = dateUtilizatorLogat["nume"]?.toString() ?: "Utilizator"
                                         val functieUser = dateUtilizatorLogat["functie"]?.toString() ?: "Sector"
-                                        Text(text = "Operator: $numeUser ($functieUser) ", fontSize = 11.sp, color = Color.Gray)
+                                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(text = "Monitorizare fabrică", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF212529))
+                                                Text(text = "$numeUser ($functieUser)", fontSize = 13.sp, color = Color(0xFF5C636A))
+                                            }
+                                            MeniuCont(
+                                                onDeconectare = {
+                                                    uidConectat = null
+                                                    Autentificare.deconecteaza()
+                                                    dateUtilizatorLogat = emptyMap()
+                                                    val ed = prefs.edit()
+                                                    ed.clear()
+                                                    ed.apply()
+                                                    utilizatorText = ""
+                                                    parolaText = ""
+                                                    idModelSelectatEcran = ""
+                                                    ecranCurent = "LoginScreen"
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    if (mentenanteDeFacut.isNotEmpty()) {
+                                        item { CardMentenantaScadenta(mentenanteDeFacut) { ecranCurent = "HartaUtilajeFlux" } }
+                                    }
+                                    if (sculeDeFacut.isNotEmpty()) {
+                                        item { CardSculeScadente(sculeDeFacut) { ecranCurent = "HartaUtilajeFlux" } }
                                     }
 
                                     // --- 🚨 NOTIFICARE ROȘIE: ALERTA STOCURI NEGATIVE ---
@@ -759,26 +732,25 @@ class MainActivity : ComponentActivity() {
                                         item {
                                             Card(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                shape = RoundedCornerShape(14.dp),
-                                                colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9)),
-                                                border = androidx.compose.foundation.BorderStroke(2.dp, Color(0xFFDC3545))
+                                                shape = RoundedCornerShape(16.dp),
+                                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF5F5)),
+                                                border = BorderStroke(1.dp, Color(0xFFF1AEB5))
                                             ) {
                                                 Column(modifier = Modifier.padding(16.dp)) {
                                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Text("🚨", fontSize = 22.sp)
+                                                        Icon(Icons.Filled.Warning, contentDescription = null, tint = Color(0xFFC53030), modifier = Modifier.size(22.dp))
                                                         Spacer(modifier = Modifier.width(8.dp))
                                                         Text(
-                                                            text = if (esteSefSauAdmin) "ALERTĂ STOCURI NEGATIVE (GLOBAL FABRICĂ)" else "ALERTĂ: STOC NEGATIV ÎN SECTORUL TĂU!",
-                                                            fontWeight = FontWeight.Black,
-                                                            fontSize = 14.sp,
+                                                            text = if (esteSefSauAdmin) "Stocuri negative în fabrică" else "Stoc negativ în sectorul tău",
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 15.sp,
                                                             color = Color(0xFFC53030)
                                                         )
                                                     }
                                                     Spacer(modifier = Modifier.height(8.dp))
                                                     Text(
-                                                        text = "Au fost detectate ${stocuriCriticeNegative.size} repere cu stoc sub zero:",
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Bold,
+                                                        text = "Repere cu stoc sub zero: ${stocuriCriticeNegative.size}",
+                                                        fontSize = 13.sp,
                                                         color = Color(0xFF742A2A)
                                                     )
                                                     Spacer(modifier = Modifier.height(4.dp))
@@ -816,16 +788,15 @@ class MainActivity : ComponentActivity() {
                                                         Column(modifier = Modifier.padding(vertical = 3.dp)) {
                                                             if (denumireProdusComercial.isNotBlank()) {
                                                                 Text(
-                                                                    text = "  ${denumireProdusComercial.uppercase()} ",
-                                                                    fontSize = 16.sp,
+                                                                    text = denumireProdusComercial.uppercase(),
+                                                                    fontSize = 14.sp,
                                                                     fontWeight = FontWeight.SemiBold,
-                                                                    color = Color(0xFF742A2A),
-                                                                    modifier = Modifier.padding(start = 10.dp)
+                                                                    color = Color(0xFF212529)
                                                                 )
                                                             Text(
-                                                                text = " $denumirePiesaComerciala: $cant buc",
+                                                                text = "$denumirePiesaComerciala: $cant buc",
                                                                 fontSize = 13.sp,
-                                                                fontWeight = FontWeight.Black,
+                                                                fontWeight = FontWeight.SemiBold,
                                                                 color = Color(0xFFC53030)
                                                             )
 
@@ -834,7 +805,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                     if (stocuriCriticeNegative.size > 4) {
                                                         Text(
-                                                            text = "...și încă ${stocuriCriticeNegative.size - 4} repere.",
+                                                            text = "și încă ${stocuriCriticeNegative.size - 4} repere.",
                                                             fontSize = 11.sp,
                                                             color = Color.Gray,
                                                             modifier = Modifier.padding(top = 2.dp)
@@ -843,11 +814,11 @@ class MainActivity : ComponentActivity() {
                                                     Spacer(modifier = Modifier.height(10.dp))
                                                     Button(
                                                         onClick = { ecranCurent = "Inventariere" },
-                                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC3545)),
-                                                        shape = RoundedCornerShape(8.dp),
-                                                        modifier = Modifier.fillMaxWidth().height(38.dp)
+                                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC53030)),
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
                                                     ) {
-                                                        Text("DESCHIDE INVENTARIERE PENTRU AJUSTARE 📦", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                        Text("Deschide inventarierea", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                                                     }
                                                 }
                                             }
@@ -859,20 +830,20 @@ class MainActivity : ComponentActivity() {
                                         item {
                                             Card(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                shape = RoundedCornerShape(12.dp),
-                                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3CD)),
-                                                border = androidx.compose.foundation.BorderStroke(2.dp, Color(0xFFFFC107))
+                                                shape = RoundedCornerShape(16.dp),
+                                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF9E6)),
+                                                border = BorderStroke(1.dp, Color(0xFFFFE08A))
                                             ) {
                                                 Column(modifier = Modifier.padding(16.dp)) {
                                                     Text(
-                                                        text = "⚠️ ATENȚIE: STOCURI CERNELURI SCĂZUTE",
-                                                        fontWeight = FontWeight.Black,
-                                                        fontSize = 14.sp,
+                                                        text = "Stocuri scăzute de cerneluri",
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 15.sp,
                                                         color = Color(0xFF856404)
                                                     )
                                                     Spacer(modifier = Modifier.height(8.dp))
                                                     Text(
-                                                        text = "Următoarele culori au stoc sub 20 unități: ${culoriCuStocMic.joinToString(", ")}",
+                                                        text = "Sub 20 de unități: ${culoriCuStocMic.joinToString(", ")}",
                                                         fontSize = 12.sp,
                                                         color = Color(0xFF856404)
                                                     )
@@ -894,9 +865,9 @@ class MainActivity : ComponentActivity() {
                                                 modifier = Modifier.fillMaxWidth().height(48.dp)
                                             ) {
                                                 Text(
-                                                    if (seDescarcaUpdate) "⏳ ACTUALIZARE ÎN CURS..." else "⚠️ ACTUALIZARE DISPONIBILĂ 📥",
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 13.sp
+                                                    if (seDescarcaUpdate) "Actualizare în curs…" else "Instalează actualizarea",
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 14.sp
                                                 )
                                             }
                                         }
@@ -906,7 +877,7 @@ class MainActivity : ComponentActivity() {
                                         FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            verticalArrangement = Arrangement.spacedBy(9.dp),
                                             maxItemsInEachRow = 2 // Forțează maximum 2 elemente pe un rând
                                         ) {
                                             loturiActiveInLucru.forEach { lot ->
@@ -927,7 +898,7 @@ class MainActivity : ComponentActivity() {
                                                                 modifier = Modifier.fillMaxWidth()
                                                             )
                                                         },
-                                                        modifier = Modifier.fillMaxWidth(),
+                                                        modifier = Modifier.fillMaxWidth().height(32.dp), // fără spațiul rezervat implicit în jurul butonului
 
                                                         // Culorile tale actuale pentru fundal și text
                                                         colors = FilterChipDefaults.filterChipColors(
@@ -971,11 +942,11 @@ class MainActivity : ComponentActivity() {
                                             modifier = Modifier.fillMaxWidth(),
                                             shape = RoundedCornerShape(16.dp),
                                             colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9)),
-                                            border = androidx.compose.foundation.BorderStroke(2.dp, Color(0xFF4CAF50).copy(alpha = 0.4f))
+                                            border = BorderStroke(1.dp, Color(0xFFA5D6A7))
                                         ) {
-                                            Row(modifier = Modifier.padding(8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Row(modifier = Modifier.padding(14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                                 Column(modifier = Modifier.weight(1f)) {
-                                                    Text(text = "PRODUS AFISAT ACUM LIVE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+                                                    Text(text = "Produs afișat acum", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2E7D32))
                                                     Text(text = modelNume.uppercase(), fontSize = 22.sp, fontWeight = FontWeight.Black, color = Color(0xFF1B5E20))
                                                     Spacer(modifier = Modifier.height(4.dp))
                                                     Text(text = textScaune, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF455A64))
@@ -997,157 +968,70 @@ class MainActivity : ComponentActivity() {
                                     val accesAt2 = esteSefSauAdmin || esteDoarCitire || (drepturiAteliereUtilizator["Atelier2"] == true || drepturiAteliereUtilizator["Atelier2"]?.toString() == "true")
                                     val accesAt3 = esteSefSauAdmin || esteDoarCitire || (drepturiAteliereUtilizator["Atelier3"] == true || drepturiAteliereUtilizator["Atelier3"]?.toString() == "true")
                                     val accesAt4 = esteSefSauAdmin || esteDoarCitire || (drepturiAteliereUtilizator["Atelier4"] == true || drepturiAteliereUtilizator["Atelier4"]?.toString() == "true")
-                                    item { CardSectorProgres("ATELIERUL 0 (Prelucrare) ⚙️", proAt0, stocAt0, accesAt0) { atelierTrimisLaRaportare = "Atelier0"; ecranCurent = "RaportareProductie" } }
-                                    item { CardSectorProgres("ATELIERUL 1 (Digital print) \uD83D\uDDA8\uFE0F", proAt1, stocAt1, accesAt1) { atelierTrimisLaRaportare = "Atelier1"; ecranCurent = "RaportareProductie" } }
-                                    item { CardSectorProgres("ATELIERUL 2 (Montaj) 🔨", proAt2, stocAt2, accesAt2) { atelierTrimisLaRaportare = "Atelier2"; ecranCurent = "RaportareProductie" } }
-                                    item { CardSectorProgres("ATELIERUL 3 (Finisaj & vopsitorie) 🎨", proAt3, stocAt3, accesAt3) { atelierTrimisLaRaportare = "Atelier3"; ecranCurent = "RaportareProductie" } }
-                                    item { CardSectorProgres("ATELIERUL 4 (Tapiterie & Ambalaj) 📦", proAt4, stocAt4, accesAt4) { atelierTrimisLaRaportare = "Atelier4"; ecranCurent = "RaportareProductie" } }
+                                    item { CardSectorProgres("Atelierul 0", "Prelucrare", Icons.Filled.PrecisionManufacturing, proAt0, stocAt0, accesAt0) { atelierTrimisLaRaportare = "Atelier0"; ecranCurent = "RaportareProductie" } }
+                                    item { CardSectorProgres("Atelierul 1", "Digital print", Icons.Filled.Print, proAt1, stocAt1, accesAt1) { atelierTrimisLaRaportare = "Atelier1"; ecranCurent = "RaportareProductie" } }
+                                    item { CardSectorProgres("Atelierul 2", "Montaj", Icons.Filled.Handyman, proAt2, stocAt2, accesAt2) { atelierTrimisLaRaportare = "Atelier2"; ecranCurent = "RaportareProductie" } }
+                                    item { CardSectorProgres("Atelierul 3", "Finisaj și vopsitorie", PictogramaPistolVopsit, proAt3, stocAt3, accesAt3) { atelierTrimisLaRaportare = "Atelier3"; ecranCurent = "RaportareProductie" } }
+                                    item { CardSectorProgres("Atelierul 4", "Tapițerie și ambalaj", PictogramaCutieCarton, proAt4, stocAt4, accesAt4) { atelierTrimisLaRaportare = "Atelier4"; ecranCurent = "RaportareProductie" } }
                                     item { Spacer(modifier = Modifier.height(4.dp)); Divider(color = Color.LightGray.copy(alpha = 0.4f)) }
                                     
-                                    // Buton Tutorial - disponibil pentru toți utilizatorii
+                                    // Meniul principal, grupat pe secțiuni; fiecare opțiune apare doar dacă utilizatorul are dreptul aferent
                                     item {
-                                        Button(
-                                            onClick = { ecranCurent = "Tutorial" },
-                                            modifier = Modifier.fillMaxWidth().height(46.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D6EFD)),
-
-                                        ) {
-                                            Text("📚 INSTRUCȚIUNI UTILIZARE", fontWeight = FontWeight.Bold, color = Color.White)
-                                        }
-                                    }
-                                    
-                                    if (esteSefSauAdmin || areDreptSarciniMaistri || areDreptAdmin) {
-                                        item { Button(onClick = { ecranCurent = "SarciniMaistri" }, modifier = Modifier.fillMaxWidth().height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE65100))) { Text("📋 SARCINI MAISTRI (ORGANIZARE)", fontWeight = FontWeight.Bold) } }
-
-                                    }
-                                    if (areDreptNomenclator) {
-                                        item { Button(onClick = { ecranCurent = "NomenclatorBOM" }, modifier = Modifier.fillMaxWidth().height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text(" 📋 NOMENCLATOR REȚETE (BOM)", fontWeight = FontWeight.Bold) } }
-                                        item { Button(onClick = { ecranCurent = "GraficNormeConsum" }, modifier = Modifier.fillMaxWidth().height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00838F))) { Text("📊 GRAFIC NORME CONSUM", fontWeight = FontWeight.Bold) } }
-                                    }
-                                    if (areDreptPlanuri) {
-                                        item { Button(onClick = { ecranCurent = "LansarePlan" }, modifier = Modifier.fillMaxWidth().height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text(" 🚀 LANSARE LOGISTICĂ PLANURI", fontWeight = FontWeight.Bold) } }
-                                    }
-                                    if (areDreptGatuiri || areDreptAdmin) {
-                                        item { Button(onClick = { ecranCurent = "CapacitateProductie" }, modifier = Modifier.fillMaxWidth().height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF673AB7))) { Text("🔍 ANALIZĂ PREDICTIVĂ", fontWeight = FontWeight.Bold) } }
-                                    }
-                                    if (areDreptAdmin) {
-                                        item { Button(onClick = { ecranCurent = "AdministrareDrepturi" }, modifier = Modifier.fillMaxWidth().height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE65100))) { Text("⚙️ REGLARE DREPTURI OPERATORI", fontWeight = FontWeight.Bold) } }
-                                    }
-                                    if (areDreptRapoarte) {
-                                        item { Button(onClick = { ecranCurent = "RapoartareSaptamanaLuna" }, modifier = Modifier.fillMaxWidth().height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00838F))) { Text("📊 RAPOARTE PRODUCȚIE", fontWeight = FontWeight.Bold) } }
-                                    }
-
-                                    // Buton Gestiune & Rapoarte Consumabile (Aracet, Lac, Feronerie)
-                                    if (areDreptConsumabile || esteSefSauAdmin || areDreptAdmin) {
-                                        item {
-                                            Button(
-                                                onClick = { ecranCurent = "GestiuneConsumabile" },
-                                                modifier = Modifier.fillMaxWidth().height(46.dp),
-                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00695C)),
-
-                                            ) {
-                                                Text("🧪 CONSUMABILE & AUXILIARE", fontWeight = FontWeight.Bold, color = Color.White)
+                                        SectiuneMeniu("Producție", buildList {
+                                            if (esteSefSauAdmin || areDreptSarciniMaistri || areDreptAdmin) {
+                                                add(OptiuneMeniu("SarciniMaistri", "Sarcini maiștri", "Organizarea și urmărirea sarcinilor", Icons.Filled.Checklist))
                                             }
-                                        }
-                                    }
-
-                                    // Fișa zilnică este disponibilă oricărui utilizator logat (își vede propria fișă, iar adminul îi vede pe toți)
-                                    item {
-                                        Button(
-                                            onClick = { ecranCurent = "FisaZilnicaOperatori" },
-                                            modifier = Modifier.fillMaxWidth().height(46.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00695C)),
-
-                                        ) {
-                                            Text(if (esteSefSauAdmin || areDreptAdmin) "📑 FIȘĂ TOTALIZATĂ ZILNICĂ (OPERATORI)" else "📑 FIȘA MEA ZILNICĂ", fontWeight = FontWeight.Bold, color = Color.White)
-                                        }
-                                    }
-
-                                    // 📦 1. REPARAT RECONECTARE RUTĂ: Folosește ruta originală a ecranului tău de stocuri
-                                    item {
-                                        Button(
-                                            onClick = { ecranCurent = "Inventariere" }, // 💡 Corectat înapoi la denumirea ta originală din proiect
-                                            modifier = Modifier.fillMaxWidth().height(46.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00838F)),
-                                            shape = RoundedCornerShape(24.dp)
-                                        ) {
-                                            Text("📦 INVENTARIERE STOCURI", fontWeight = FontWeight.Bold, color = Color.White)
-                                        }
-                                    }
-
-                                    // 🔍 2. BUTONUL DE AUDIT ADĂUGAT PERFECT CORELAT
-
-
-
-                                    // 🔍 2. NOUL BUTON DE AUDIT ADĂUGAT PERFECT ÎN CORECTITUDINE CU LISTA STRUCTURATĂ PLIMOB
-                                    // ⚙️ REGLARE ADMINISTRATOR: Doar conturile cu drept de Admin pot accesa Auditul de Stocuri
-                                    if (areDreptAdmin) {
-                                        item {
-                                            Button(
-                                                onClick = { ecranCurent = "AUDIT_STOCURI" },
-                                                modifier = Modifier.fillMaxWidth().height(46.dp),
-                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF673AB7)),
-                                                shape = RoundedCornerShape(24.dp)
-                                            ) {
-                                                Text(
-                                                    text = "🔍 AUDIT STOCURI (FRAGMENTATE)",
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White
-                                                )
+                                            if (areDreptPlanuri) {
+                                                add(OptiuneMeniu("LansarePlan", "Lansare planuri", "Lansarea logistică a planurilor", Icons.Filled.RocketLaunch))
                                             }
-                                        }
-
-                                        item {
-                                            Button(
-                                                onClick = { ecranCurent = "AUDIT_NOMENCLATOR" },
-                                                modifier = Modifier.fillMaxWidth().height(46.dp),
-                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4527A0)),
-                                                shape = RoundedCornerShape(24.dp)
-                                            ) {
-                                                Text(
-                                                    text = "📋 AUDIT NOMENCLATOR & BOM (ADMIN)",
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White
-                                                )
-                                            }
-                                        }
-                                    }
-
-
-
-
-
-                                    if (areDreptCerneluri) {
-                                        item {
-                                            Button(
-                                                onClick = { ecranCurent = "GestiuneCerneluri" },
-                                                modifier = Modifier.fillMaxWidth().height(46.dp),
-                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9C27B0)),
-
-                                            ) {
-                                                Text("🎨 GESTIUNE CERNELURI IMPRIMARE", fontWeight = FontWeight.Bold, color = Color.White)
-                                            }
-                                        }
+                                            add(OptiuneMeniu("HartaUtilajeFlux", "Hartă utilaje", "Utilaje și flux tehnologic", Icons.Filled.Map))
+                                            add(OptiuneMeniu("TrasabilitateArbore", "Trasabilitate", "Trasabilitate și arbore produs", Icons.Filled.AccountTree))
+                                        }) { ecranCurent = it }
                                     }
                                     item {
-                                        Button(
-                                            onClick = { ecranCurent = "TrasabilitateArbore" },
-                                            modifier = Modifier.fillMaxWidth().height(46.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5))
-                                        ) {
-                                            Text("🌳 TRASABILITATE ȘI ARBORE PRODUS", fontWeight = FontWeight.Bold)
-                                        }
+                                        SectiuneMeniu("Stocuri și materiale", buildList {
+                                            add(OptiuneMeniu("Inventariere", "Inventariere stocuri", "Verificarea și ajustarea stocurilor", Icons.Filled.Inventory2))
+                                            if (areDreptConsumabile || esteSefSauAdmin || areDreptAdmin) {
+                                                add(OptiuneMeniu("GestiuneConsumabile", "Consumabile și auxiliare", "Aracet, lac, feronerie", Icons.Filled.Science))
+                                            }
+                                            if (areDreptCerneluri) {
+                                                add(OptiuneMeniu("GestiuneCerneluri", "Cerneluri imprimare", "Gestiunea stocului de cerneluri", Icons.Filled.Palette))
+                                            }
+                                        }) { ecranCurent = it }
+                                    }
+                                    item {
+                                        SectiuneMeniu("Rapoarte și analiză", buildList {
+                                            if (esteSefSauAdmin || areDreptAdmin) {
+                                                add(OptiuneMeniu("FisaZilnicaOperatori", "Fișă zilnică operatori", "Situația zilnică totalizată", Icons.Filled.Description))
+                                            } else {
+                                                add(OptiuneMeniu("FisaZilnicaOperatori", "Fișa mea zilnică", "Activitatea ta raportată", Icons.Filled.Description))
+                                            }
+                                            if (areDreptRapoarte) {
+                                                add(OptiuneMeniu("RapoartareSaptamanaLuna", "Rapoarte producție", "Istoricul producției", Icons.Filled.BarChart))
+                                            }
+                                            if (areDreptGatuiri || areDreptAdmin) {
+                                                add(OptiuneMeniu("CapacitateProductie", "Analiză predictivă", "Capacitatea de producție pe secții", Icons.Filled.Insights))
+                                            }
+                                            if (areDreptNomenclator) {
+                                                add(OptiuneMeniu("GraficNormeConsum", "Grafic norme consum", "Normele de consum pe produs", Icons.Filled.StackedLineChart))
+                                            }
+                                        }) { ecranCurent = it }
+                                    }
+                                    item {
+                                        SectiuneMeniu("Administrare și ajutor", buildList {
+                                            if (areDreptNomenclator) {
+                                                add(OptiuneMeniu("NomenclatorBOM", "Nomenclator rețete", "Rețete și structuri de produs (BOM)", Icons.Filled.Category))
+                                            }
+                                            if (areDreptAdmin) {
+                                                add(OptiuneMeniu("AdministrareDrepturi", "Drepturi operatori", "Reglarea accesului utilizatorilor", Icons.Filled.ManageAccounts))
+                                                add(OptiuneMeniu("VersiuneAplicatie", "Versiune aplicație", "Anunțarea actualizării pe telefoane", Icons.Filled.SystemUpdate))
+                                                add(OptiuneMeniu("AUDIT_STOCURI", "Audit stocuri", "Verificarea stocurilor fragmentate", Icons.AutoMirrored.Filled.FactCheck))
+                                                add(OptiuneMeniu("AUDIT_NOMENCLATOR", "Audit nomenclator", "Verificarea nomenclatorului și BOM", Icons.AutoMirrored.Filled.Rule))
+                                            }
+                                            add(OptiuneMeniu("Tutorial", "Instrucțiuni utilizare", "Ghidul aplicației", Icons.AutoMirrored.Filled.MenuBook))
+                                        }) { ecranCurent = it }
                                     }
 
-                                    item {
-                                        Button(
-                                            onClick = { ecranCurent = "HartaUtilajeFlux" },
-                                            modifier = Modifier.fillMaxWidth().height(46.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00695C))
-                                        ) {
-                                            Text("🗺️ HARTĂ UTILAJE & FLUX TEHNOLOGIC", fontWeight = FontWeight.Bold, color = Color.White)
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -1198,7 +1082,7 @@ class MainActivity : ComponentActivity() {
                                     "RaportareProductie" -> RaportareProductieScreen(firestore = firestore, userData = dateUtilizatorLogat, atelierInitialCod = atelierTrimisLaRaportare, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "SarciniMaistri" -> SarciniMaistriScreen(firestore = firestore, userData = dateUtilizatorLogat, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "Inventariere" -> InventariereScreen(firestore = firestore, userData = dateUtilizatorLogat, onBackClick = { ecranCurent = "PanouPrincipal" })
-                                    "CapacitateProductie", "DetectorGatuiri" -> MonitorizareCapacitateScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
+                                    "CapacitateProductie", "DetectorGatuiri" -> MonitorizareCapacitateScreen(firestore = firestore, userData = dateUtilizatorLogat, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "NomenclatorBOM" -> NomenclatorBomScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "LansarePlan" -> LansarePlanScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "AdministrareDrepturi" -> DrepturiUtilizatoriScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
@@ -1206,6 +1090,7 @@ class MainActivity : ComponentActivity() {
                                     "FisaZilnicaOperatori" -> FisaZilnicaOperatoriScreen(firestore = firestore, userData = dateUtilizatorLogat, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "TrasabilitateArbore" -> TrasabilitateArboreScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "Tutorial" -> TutorialScreen(userData = dateUtilizatorLogat, onBackClick = { ecranCurent = "PanouPrincipal" })
+                                    "VersiuneAplicatie" -> VersiuneAplicatieScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "AUDIT_STOCURI" -> AuditStocuriSaptamanalScreen(
                                         firestore = firestore,
                                         onBackClick = { ecranCurent = "PanouPrincipal" }
@@ -1230,6 +1115,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                     "HartaUtilajeFlux" -> HartaUtilajeFluxScreen(
                                         firestore = firestore,
+                                        userData = dateUtilizatorLogat,
                                         onBackClick = { ecranCurent = "PanouPrincipal" }
                                     )
                                 }

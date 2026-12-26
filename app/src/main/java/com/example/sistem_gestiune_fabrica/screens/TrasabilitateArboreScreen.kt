@@ -137,7 +137,7 @@ fun TrasabilitateArboreScreen(
         )
     }
 
-    val repereParsed = retetaBOM.map { parseazaReper(it) }
+    val repereParsed = extindeRetetaCuFaze(retetaBOM).map { parseazaReper(it) }
 
     // Separare pe etapele reale din rețetă
     val pieseAtelier0 = repereParsed.filter { it.atelier == "Atelier0" }
@@ -150,6 +150,7 @@ fun TrasabilitateArboreScreen(
     val realizatProdusFinit = listaIstoricProductie
         .filter {
             (it["articolId"]?.toString() == modelSelectatId || it["modelId"]?.toString() == modelSelectatId) &&
+            it["esteFazaIntermediara"] != true &&
             it["atelier"]?.toString() == "Atelier4" &&
             ((it["timestamp"] as? Long) ?: 0L) >= timestampLansareModel
         }
@@ -863,7 +864,7 @@ fun genereazaRaportPdfA4(
             val cantitateScauneTinta = (comanda["cantitateScaune"] as? Long)?.toInt() ?: 0
             val retetaBOM = (comanda["retetaBOM"] as? List<*>) ?: emptyList<Any>()
             
-            val repereParsed = retetaBOM.map { parseazaReper(it, cantitateScauneTinta, listaIstoric, listaStocuriFaze) }
+            val repereParsed = extindeRetetaCuFaze(retetaBOM).map { parseazaReper(it, cantitateScauneTinta, listaIstoric, listaStocuriFaze) }
 
             // Format standard A4 la 72 DPI (595 x 842 puncte)
             val pageInfo = PdfDocument.PageInfo.Builder(595, 842, numarPagina).create()
