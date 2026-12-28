@@ -79,7 +79,7 @@ fun AplicatieWeb(api: FirestoreRestApi) {
         Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFFF8F9FA)) {
             when (ecran) {
                 "SeConecteaza" -> Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(color = VerdeMeniu) }
-                "Login" -> WebLoginScreen(api) { user = it; ecran = "PanouPrincipal" }
+                "Login" -> WebLoginScreen(api, com.example.sistem_gestiune_fabrica.screens.VERSIUNE_APLICATIE) { user = it; ecran = "PanouPrincipal" }
                 else -> key(ecran) {
                     val firestore = remember { FirebaseFirestore(conexiune) }
                     DisposableEffect(Unit) { onDispose { firestore.inchide() } }

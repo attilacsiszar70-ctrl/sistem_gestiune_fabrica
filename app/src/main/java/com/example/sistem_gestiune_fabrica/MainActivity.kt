@@ -105,7 +105,7 @@ fun CardSectorProgres(
 
 class MainActivity : ComponentActivity() {
     private val firestore = FirebaseFirestore.getInstance()
-    private val VERSIUNE_APP_COPTA_LOCAL = 8 // același cu versionCode; numărul anunțat telefoanelor
+    private val VERSIUNE_APP_COPTA_LOCAL = com.example.sistem_gestiune_fabrica.screens.VERSIUNE_APLICATIE
     private var idDescarcareCurenta: Long = -1
 
     private fun pornesteInstalareApk(context: Context) {

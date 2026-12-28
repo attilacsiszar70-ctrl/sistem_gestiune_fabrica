@@ -24,6 +24,7 @@ import com.example.sistem_gestiune_fabrica.screens.CardSculeScadente
 import com.example.sistem_gestiune_fabrica.screens.areAvertizariUtilaje
 import com.example.sistem_gestiune_fabrica.screens.sculeScadente
 import com.example.sistem_gestiune_fabrica.screens.UtilajModel
+import com.example.sistem_gestiune_fabrica.screens.VERSIUNE_APLICATIE
 import com.example.sistem_gestiune_fabrica.screens.citesteUtilaj
 import com.example.sistem_gestiune_fabrica.screens.mentenanteScadente
 import com.example.sistem_gestiune_fabrica.screens.vedeAvertizareaMentenanta
@@ -180,6 +181,7 @@ fun WebPanouPrincipalScreen(
                 }
             ).filter { it.second.isNotEmpty() }
             PeColoane(sectiuni) { (titlu, optiuni) -> SectiuneMeniu(titlu, optiuni, onNavigheazaLa) }
+            Text("Versiune curentă sistem v$VERSIUNE_APLICATIE", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Gray, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }
 }

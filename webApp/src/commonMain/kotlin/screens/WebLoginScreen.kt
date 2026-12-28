@@ -23,7 +23,7 @@ import firebase.FirestoreRestApi
 import kotlinx.coroutines.launch
 
 @Composable
-fun WebLoginScreen(api: FirestoreRestApi, onLoginSuccess: (userData: Map<String, Any?>) -> Unit) {
+fun WebLoginScreen(api: FirestoreRestApi, versiune: Int, onLoginSuccess: (userData: Map<String, Any?>) -> Unit) {
     val domeniu = rememberCoroutineScope()
     var utilizator by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
@@ -56,6 +56,7 @@ fun WebLoginScreen(api: FirestoreRestApi, onLoginSuccess: (userData: Map<String,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text("SISTEM INTEGRAT FABRICĂ", fontSize = 24.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+            Text("Versiune curentă sistem v$versiune", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
             Spacer(modifier = Modifier.height(20.dp))
             OutlinedTextField(
                 value = utilizator,
