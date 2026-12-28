@@ -38,6 +38,7 @@ fun LansarePlanScreen(
     var planDeEditatAcum by remember { mutableStateOf<Map<String, Any>?>(null) }
     var cantitateEditataText by remember { mutableStateOf("") }
     var stareEditataSelectata by remember { mutableStateOf("In Lucru") }
+    var dataLansareText by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         firestore.collection("comenzi_productie").addSnapshotListener { snapshot, _ ->
@@ -155,11 +156,12 @@ fun LansarePlanScreen(
                                     cantitateNouIntrodusa
                                 }
 
-                                val actualizarePlanMap = mapOf(
+                                val actualizarePlanMap = mutableMapOf<String, Any>(
                                     "cantitateScaune" to tintaFinalaCalculata,
-                                    "stare" to "In Lucru",
-                                    "timestampLansare" to System.currentTimeMillis()
+                                    "stare" to "In Lucru"
                                 )
+                                // La suplimentare ținta se adună, deci păstrăm și ce s-a realizat până acum
+                                if (!esteSuplimentare(modelActiv)) actualizarePlanMap["timestampLansare"] = System.currentTimeMillis()
 
                                 firestore.collection("comenzi_productie").document(mIdCurent).set(actualizarePlanMap, SetOptions.merge())
                                     .addOnSuccessListener {
@@ -200,6 +202,15 @@ fun LansarePlanScreen(
                                 FilterChip(selected = stareEditataSelectata == st, onClick = { stareEditataSelectata = st }, label = { Text(st, fontSize = 11.sp) })
                             }
                         }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = dataLansareText,
+                            onValueChange = { text -> dataLansareText = text.filter { it.isDigit() || it == '.' }.take(10) },
+                            label = { Text("Realizatul se numără din data (zz.ll.aaaa)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        Text("Dacă lipsesc bucăți de la „Realizat”, puneți ziua în care a început de fapt lotul.", fontSize = 11.sp, color = Color.Gray)
                         Spacer(modifier = Modifier.height(16.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { planDeEditatAcum = null }, modifier = Modifier.weight(1f)) { Text("ANULEAZĂ") }
@@ -208,14 +219,22 @@ fun LansarePlanScreen(
                                     val qEdit = cantitateEditataText.toIntOrNull() ?: 0
                                     if (qEdit < 0) { statusMesajText = "Introduceți o cantitate validă!"; return@Button
                                     }
+                                    val lansareVeche = (planActiv["timestampLansare"] as? Number)?.toLong() ?: 0L
+                                    val dataSchimbata = dataLansareText.trim() != textDataLansare(lansareVeche)
+                                    val lansareScrisa = if (dataSchimbata) citesteDataLansare(dataLansareText) else null
+                                    if (dataSchimbata && (lansareScrisa == null || lansareScrisa > System.currentTimeMillis())) {
+                                        statusMesajText = "Data lansării nu este corectă! Scrieți-o ca 01.12.2026, cel târziu ziua de azi."
+                                        return@Button
+                                    }
                                     seIncarca = true
                                     val dateUpdate = mutableMapOf<String, Any>(
                                         "cantitateScaune" to qEdit,
                                         "stare" to stareEditataSelectata
                                     )
-                                    // Dacă trecem din nou în "In Lucru" sau lansăm o cantitate nouă, resetăm timestampLansare
-                                    val stareVeche = planActiv["stare"]?.toString() ?: ""
-                                    if (stareEditataSelectata == "In Lucru" && (stareVeche != "In Lucru" || planActiv["timestampLansare"] == null)) {
+                                    // Data scrisă manual are prioritate; altfel doar un lot nou pornește realizatul de la zero
+                                    if (lansareScrisa != null) {
+                                        dateUpdate["timestampLansare"] = lansareScrisa
+                                    } else if (incepeLotNou(planActiv, stareEditataSelectata)) {
                                         dateUpdate["timestampLansare"] = System.currentTimeMillis()
                                     }
                                     firestore.collection("comenzi_productie").document(mIdEdit).set(dateUpdate, SetOptions.merge())
@@ -262,12 +281,17 @@ fun LansarePlanScreen(
                             Text(text = pStare, fontSize = 12.sp, fontWeight = FontWeight.Black, color = culoareStatus)
                             Text(text = " | Volum Lot: $pQty buc", fontSize = 12.sp, color = Color.Gray)
                         }
+                        val pLansare = textDataLansare((plan["timestampLansare"] as? Number)?.toLong() ?: 0L)
+                        if (pStare == "In Lucru" && pLansare.isNotEmpty()) {
+                            Text(text = "Realizat numărat din: $pLansare", fontSize = 12.sp, color = Color.Gray)
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
                             onClick = {
                                 planDeEditatAcum = plan; modelSelectatPtLansare = null
                                 cantitateEditataText = pQty.toString(); stareEditataSelectata = pStare; statusMesajText = ""
+                                dataLansareText = textDataLansare((plan["timestampLansare"] as? Number)?.toLong() ?: 0L)
                             },
                             shape = RoundedCornerShape(6.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                         ) { Text("Modifică ✏️", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE65100)) }

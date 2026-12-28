@@ -67,8 +67,9 @@ fun sectiuniGhid(userData: Map<String, Any?>): List<SectiuneGhid> {
             listOf(
                 "Deschideți „Lansare planuri” și alegeți scaunul.",
                 "Scrieți cantitatea și apăsați „LANSEAZĂ PRODUCȚIA LOTULUI”.",
-                "Dacă scaunul este deja în lucru, cantitatea scrisă se adaugă la lotul activ.",
-                "Din listă, „Modifică” schimbă cantitatea totală sau starea lotului, iar „Șterge” îl scoate de pe linie."
+                "Dacă scaunul este deja în lucru, cantitatea scrisă se adaugă la lotul activ, iar ce s-a realizat până atunci se păstrează.",
+                "Din listă, „Modifică” schimbă cantitatea totală sau starea lotului, iar „Șterge” îl scoate de pe linie.",
+                "„Realizat” numără rapoartele de la data lansării. Dacă lipsesc bucăți, corectați data din „Modifică”."
             ),
             "Un scaun are 4 picioare. Lansați 50 de scaune, deci ținta este de 200 de picioare. Adăugați apoi 20 de scaune: lotul devine 70, iar ținta 280 de picioare."
         ))
@@ -165,6 +166,9 @@ fun sectiuniGhid(userData: Map<String, Any?>): List<SectiuneGhid> {
                 add("Schimbați ziua cu „ZIUA ANT.” și „ZIUA URM.”.")
                 if (sef || admin) add("Filtrați după atelier sau după operator ca să vedeți cine ce a lucrat.")
                 add("Fiecare piesă arată totalul zilei și tranșele în care a fost raportată.")
+                add("Pentru PDF alegeți „Azi”, „Săptămâna” sau „Luna”, apoi „VEZI PDF” ori „TRIMITE PDF”. Fișa are totalul pe sectoare, pe repere și pe zile.")
+                add("Pentru o săptămână sau o lună trecută, mergeți întâi la o zi din ea.")
+                if (sef || admin) add("Cu „Operator” alegeți a cui fișă o deschideți.")
             },
             "Ați raportat aceeași piesă de două ori: 50 dimineața și 30 după-amiaza. Fișa arată 80 buc (2 tranșe)."
         ))

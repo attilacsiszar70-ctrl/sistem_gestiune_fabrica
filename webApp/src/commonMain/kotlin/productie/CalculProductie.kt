@@ -113,6 +113,12 @@ fun pieseDeRaportat(
 
     val active = comenzi.filter { (it["stare"]?.toString() ?: "In Lucru") == "In Lucru" }
     val piese = mutableListOf<PiesaRaportare>()
+    // Versiunile vechi ale aplicației nu salvau modelul; acele rapoarte se numără doar la reperele unui singur model
+    val modelePeReper = active.flatMap { c ->
+        extindeRetetaCuFaze(listaHarti(c["retetaBOM"])).map {
+            (it["reperId"].text() to normalizeazaAtelier(it["atelierAsociat"]?.toString() ?: "Atelier1")) to c["modelId"].text()
+        }
+    }.distinct().groupingBy { it.first }.eachCount()
 
     active.forEach { comanda ->
         val scaune = comanda["cantitateScaune"].intreg() ?: 0
@@ -129,7 +135,8 @@ fun pieseDeRaportat(
             val raportari = dupaArticol[reperId.trim().lowercase()].orEmpty().filter {
                 it["articolId"].text() == reperId && it["atelier"].text() == atelier && ts(it, "timestamp") >= lansare &&
                     (modelId.isEmpty() || it["modelId"].text() == modelId ||
-                        it["modelNumeScaun"]?.toString()?.equals(numeScurt(modelNume), ignoreCase = true) == true)
+                        it["modelNumeScaun"]?.toString()?.equals(numeScurt(modelNume), ignoreCase = true) == true ||
+                        (it["modelId"].text().isBlank() && it["modelNumeScaun"].text().isBlank() && modelePeReper[reperId to atelier] == 1))
             }
             val idStoc = if (stocSeparat && modelId.isNotEmpty()) "${reperId}_${modelId}_$atelier" else "${reperId}_$atelier"
             piese += PiesaRaportare(

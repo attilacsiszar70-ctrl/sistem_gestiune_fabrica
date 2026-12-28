@@ -58,7 +58,7 @@ data class FisaOperatorZilnica(
 )
 
 // Cantitatea lucrată de operator: la fazele intermediare "cantitateOk" este 0, iar munca este în "cantitateFaza"
-private fun cantitateLucrata(raport: Map<String, Any>): Int {
+internal fun cantitateLucrata(raport: Map<String, Any>): Int {
     val camp = if (raport["fazaIntermediara"] == true) "cantitateFaza" else "cantitateOk"
     return (raport[camp] as? Long)?.toInt() ?: 0
 }
@@ -66,7 +66,7 @@ private fun cantitateLucrata(raport: Map<String, Any>): Int {
 private val ATELIERE_FABRICA = listOf("Atelier0", "Atelier1", "Atelier2", "Atelier3", "Atelier4")
 
 // Unele date vechi folosesc "AtelierO" (litera O) în loc de "Atelier0"
-private fun normalizeazaAtelierRaport(valoare: Any?): String {
+internal fun normalizeazaAtelierRaport(valoare: Any?): String {
     val text = valoare?.toString()?.trim() ?: ""
     return if (text.equals("AtelierO", ignoreCase = true)) "Atelier0"
     else ATELIERE_FABRICA.firstOrNull { it.equals(text, ignoreCase = true) } ?: text
@@ -445,6 +445,24 @@ fun FisaZilnicaOperatoriScreen(
                         }
                     }
                 }
+            }
+
+            // --- FIȘA PDF: operatorul doar pe a lui, maistrul și adminul pentru oricine ---
+            item(key = "fisa_pdf") {
+                val operatoriFisa = remember(istoricProductieTotal, mapUtilizatori, esteAdmin) {
+                    if (!esteAdmin) emptyList() else (istoricProductieTotal.mapNotNull { it["operator"]?.toString()?.trim()?.lowercase() } + mapUtilizatori.keys)
+                        .filter { it.isNotEmpty() }.distinct().map { it to (mapUtilizatori[it]?.first ?: it) }.sortedBy { it.second.lowercase() }
+                }
+                CardFisaPdf(
+                    istoric = istoricProductieTotal,
+                    utilizator = usernameLogat,
+                    numeUtilizator = mapUtilizatori[usernameLogat]?.first ?: usernameLogat,
+                    operatori = operatoriFisa,
+                    zi = timestampZiSelectata,
+                    esteAstazi = esteAstazi,
+                    seIncarca = seIncarca,
+                    produsDupaReper = mapReperLaProdus
+                )
             }
 
             // --- SUMAR ZI (DOAR ADMINUL VEDE TOTALUL GLOBAL AL FABRICII) ---

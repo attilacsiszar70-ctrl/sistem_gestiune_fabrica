@@ -69,6 +69,14 @@ class CalculProductieTest {
         assertEquals("sezut_Atelier0", p.idDocStoc)
     }
 
+    @Test fun raportulVechiFaraModelSeNumaraLaReperulUnic() {
+        val vechi = { id: String -> mapOf<String, Any?>("articolId" to id, "atelier" to "Atelier2", "cantitateOk" to 70L, "timestamp" to 2000L) }
+        val p = piese(comanda("oak5", listOf(comp("agregat5", "Atelier2"), comp("comun", "Atelier2"))), comanda("oak49", listOf(comp("comun", "Atelier2"))),
+            istoric = listOf(vechi("agregat5"), vechi("comun"), vechi("agregat5") + ("modelId" to "oak49")))
+        assertEquals(70, p.single { it.reperId == "agregat5" }.realizat)
+        assertEquals(listOf(0, 0), p.filter { it.reperId == "comun" }.map { it.realizat })
+    }
+
     @Test fun drepturi() {
         assertEquals(toate, ateliereCuDreptDeRaportare(mapOf("functie" to "Maistru")))
         assertEquals(listOf("Atelier1"), ateliereCuDreptDeRaportare(mapOf("functie" to "Operator", "drepturiAteliere" to mapOf("Atelier1" to true, "Atelier2" to false))))

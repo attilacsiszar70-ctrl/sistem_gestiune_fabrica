@@ -130,6 +130,7 @@ fun RaportareProductieScreen(
 
     val pieseTotalizateAfisate = remember(listaComenziActive, listaStocuriFaze, ateliereUtilizator, istoricRaportariPersonale) {
         val matrixFlux = mutableListOf<TotalizarePiesaStatus>()
+        val modelePeReper = modelePeReper(listaComenziActive)
 
         listaComenziActive.forEach { comanda ->
             val starePlan = comanda["stare"]?.toString() ?: "In Lucru"
@@ -168,7 +169,7 @@ fun RaportareProductieScreen(
                             .filter {
                                 it["articolId"]?.toString() == reperId &&
                                 it["atelier"]?.toString() == atelierPiesa &&
-                                (modelIdCurent.isEmpty() || it["modelId"]?.toString() == modelIdCurent || it["modelNumeScaun"]?.toString()?.equals(modelNumeScaun.split("(").first().trim(), ignoreCase = true) == true) &&
+                                raportDeLaModel(it, modelIdCurent, modelNumeScaun, reperUnic = modelePeReper[reperId to atelierPiesa] == 1) &&
                                 ((it["timestamp"] as? Long) ?: 0L) >= timestampLansareComanda
                             }
                         val realizatCumulatIstoric = raportariPiesa.sumOf { (it["cantitateOk"] as? Long)?.toInt() ?: 0 }
