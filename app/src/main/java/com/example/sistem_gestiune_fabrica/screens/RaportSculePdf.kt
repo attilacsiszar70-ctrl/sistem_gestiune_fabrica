@@ -33,17 +33,18 @@ fun sculeDupaUzura(utilaje: List<SculeRaport>): List<Pair<SculeRaport, SculaMode
     utilaje.flatMap { u -> u.utilaj.scule.map { u to it } }
         .sortedByDescending { (u, scula) -> (u.ore[scula.id] ?: 0f) / scula.tintaOre.coerceAtLeast(0.01f) }
 
-private fun tabeleScule(utilaje: List<SculeRaport>, istoric: List<SchimbareScula>): List<TabelPdf> {
+internal fun tabeleScule(utilaje: List<SculeRaport>, istoric: List<SchimbareScula>): List<TabelPdf> {
     val scule = sculeDupaUzura(utilaje)
     return listOf(
         TabelPdf(
             "SITUAȚIA ACTUALĂ (${scule.size} scule)",
-            listOf("Utilaj" to 85f, "Sculă" to 80f, "Folosită la" to 172f, "Lucrat / țintă" to 75f, "Stare" to 70f, "Se numără din" to 65f),
+            listOf("Utilaj" to 75f, "Descriere" to 105f, "Sculă" to 70f, "Folosită la" to 87f, "Lucrat / țintă" to 75f, "Stare" to 70f, "Se numără din" to 65f),
             scule.map { (u, scula) ->
                 val oreScula = u.ore[scula.id] ?: 0f
                 val alese = lucrariScula(u.utilaj, scula)
                 listOf(
                     numeUtilajComplet(u.utilaj) to Color.BLACK,
+                    descrierePdf(u.utilaj),
                     scula.nume to Color.BLACK,
                     u.lucrari.filter { it.id in alese }.map { it.denumire }.distinct().joinToString("\n").ifEmpty { "–" } to Color.BLACK,
                     "${ore(oreScula)} / ${ore(scula.tintaOre)}" to Color.BLACK,
@@ -74,5 +75,5 @@ private fun tabeleScule(utilaje: List<SculeRaport>, istoric: List<SchimbareScula
     )
 }
 
-fun exportaRaportScule(context: Context, utilaje: List<SculeRaport>, istoric: List<SchimbareScula>) =
-    exportaRaportPdf(context, "RAPORT SCULE", "Raport scule", "Raport_Scule", tabeleScule(utilaje, istoric))
+fun exportaRaportScule(context: Context, utilaje: List<SculeRaport>, istoric: List<SchimbareScula>, doarVizualizare: Boolean) =
+    exportaRaportPdf(context, "RAPORT SCULE", "Raport scule", "Raport_Scule", tabeleScule(utilaje, istoric), doarVizualizare)

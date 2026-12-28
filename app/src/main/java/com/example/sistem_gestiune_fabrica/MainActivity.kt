@@ -105,7 +105,7 @@ fun CardSectorProgres(
 
 class MainActivity : ComponentActivity() {
     private val firestore = FirebaseFirestore.getInstance()
-    private val VERSIUNE_APP_COPTA_LOCAL = 7
+    private val VERSIUNE_APP_COPTA_LOCAL = 8 // același cu versionCode; numărul anunțat telefoanelor
     private var idDescarcareCurenta: Long = -1
 
     private fun pornesteInstalareApk(context: Context) {
@@ -1009,6 +1009,9 @@ class MainActivity : ComponentActivity() {
                                             if (areDreptRapoarte) {
                                                 add(OptiuneMeniu("RapoartareSaptamanaLuna", "Rapoarte producție", "Istoricul producției", Icons.Filled.BarChart))
                                             }
+                                            if (areDreptRapoarte || esteSefSauAdmin || areDreptAdmin) {
+                                                add(OptiuneMeniu("RaportNeconforme", "Piese neconforme", "Pe scaune, ateliere și repere", Icons.Filled.ReportProblem))
+                                            }
                                             if (areDreptGatuiri || areDreptAdmin) {
                                                 add(OptiuneMeniu("CapacitateProductie", "Analiză predictivă", "Capacitatea de producție pe secții", Icons.Filled.Insights))
                                             }
@@ -1087,6 +1090,7 @@ class MainActivity : ComponentActivity() {
                                     "LansarePlan" -> LansarePlanScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "AdministrareDrepturi" -> DrepturiUtilizatoriScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "RapoartareSaptamanaLuna" -> RaportIstoricScreen(firestore = firestore, userData = dateUtilizatorLogat, onBackClick = { ecranCurent = "PanouPrincipal" })
+                                    "RaportNeconforme" -> RaportNeconformeScreen(firestore = firestore)
                                     "FisaZilnicaOperatori" -> FisaZilnicaOperatoriScreen(firestore = firestore, userData = dateUtilizatorLogat, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "TrasabilitateArbore" -> TrasabilitateArboreScreen(firestore = firestore, onBackClick = { ecranCurent = "PanouPrincipal" })
                                     "Tutorial" -> TutorialScreen(userData = dateUtilizatorLogat, onBackClick = { ecranCurent = "PanouPrincipal" })

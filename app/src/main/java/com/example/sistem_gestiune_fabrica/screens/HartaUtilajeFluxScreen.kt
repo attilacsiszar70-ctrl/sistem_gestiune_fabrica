@@ -7,15 +7,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -84,6 +87,7 @@ data class UtilajModel(
     val id: String = "",
     val nume: String = "",
     val cod: String = "",
+    val descriere: String = "", // text liber, afișat pe card
     val posX: Float = 100f,
     val posY: Float = 100f,
     val latime: Float = 180f,
@@ -111,6 +115,7 @@ fun citesteUtilaj(id: String, data: Map<String, Any?>): UtilajModel =
         id = id,
         nume = data["nume"]?.toString() ?: "Utilaj",
         cod = data["cod"]?.toString() ?: id,
+        descriere = data["descriere"]?.toString() ?: "",
         posX = (data["posX"] as? Number)?.toFloat() ?: 100f,
         posY = (data["posY"] as? Number)?.toFloat() ?: 100f,
         latime = (data["latime"] as? Number)?.toFloat() ?: 180f,
@@ -198,8 +203,8 @@ fun HartaUtilajeFluxScreen(
     var schimbariScule by remember { mutableStateOf<List<SchimbareScula>>(emptyList()) }
     var modelSelectatId by remember { mutableStateOf("TOATE") }
 
-    // Filtru Timp Raportare: "TOATE", "ASTAZI", "SAPTAMANA", "LUNA", "DATA_EXACTA"
-    var filtruPerioadaRaportare by remember { mutableStateOf("TOATE") }
+    // Filtru Timp Raportare: "ASTAZI", "SAPTAMANA", "LUNA", "DATA_EXACTA"
+    var filtruPerioadaRaportare by remember { mutableStateOf("LUNA") }
     var dataExactaSelectata by remember { mutableStateOf("") }
 
     // Zoom & Pan Canvas
@@ -367,12 +372,11 @@ fun HartaUtilajeFluxScreen(
             when (filtruPerioadaRaportare) {
                 "ASTAZI" -> ts >= calInceputAzi
                 "SAPTAMANA" -> ts >= (acumMs - 7L * msPerZi)
-                "LUNA" -> ts >= (acumMs - 30L * msPerZi)
                 "DATA_EXACTA" -> {
                     if (dataExactaSelectata.isEmpty() || ts == 0L) false
                     else sdfDataExacta.format(Date(ts)) == dataExactaSelectata
                 }
-                else -> true // "TOATE"
+                else -> ts >= (acumMs - 30L * msPerZi) // "LUNA"
             }
         }
 
@@ -406,7 +410,7 @@ fun HartaUtilajeFluxScreen(
                         // Piesa atașată din alt atelier se raportează în atelierul ei
                         val atelierRaportare = if (reperId in utilaj.pieseAltAtelier) atelierPiesa(comp) else utilaj.atelier
 
-                        // Calculăm realizările din istoric_productie filtrat pe perioada selectată și pe atelierul utilajului
+                        // Realizările din perioada selectată, din atelierul utilajului, raportate după lansarea comenzii
                         val realizatPiesa = istoricFiltrat.filter { rap ->
                             val rId = rap["articolId"]?.toString() ?: ""
                             val rFz = rap["numeFaza"]?.toString() ?: ""
@@ -417,19 +421,13 @@ fun HartaUtilajeFluxScreen(
                             val matchFaza = utilaj.fazeAsociate.any { fz -> rFz.contains(fz, ignoreCase = true) }
                             val matchAtelier = atelierRaportare.isEmpty() || rAt.equals(atelierRaportare, ignoreCase = true)
 
-                            (matchPiesa || (matchFaza && !areFazeSuccesive)) && matchAtelier && (filtruPerioadaRaportare != "TOATE" || tsLansare == 0L || rTs >= tsLansare)
+                            (matchPiesa || (matchFaza && !areFazeSuccesive)) && matchAtelier && (tsLansare == 0L || rTs >= tsLansare)
                         }.sumOf { (it["cantitateOk"] as? Number)?.toInt() ?: 0 }
 
                         realizatTotal += realizatPiesa
 
                         // Timpul efectiv lucrat calculat pe baza cantității raportate în perioada aleasă (ex: Azi)
-                        // Dacă suntem pe "TOATE", se raportează la cantitatea realizată (sau țintă dacă nu sunt realizări)
-                        val cantitatePtTimp = if (filtruPerioadaRaportare == "TOATE") {
-                            if (realizatPiesa > 0) realizatPiesa else tintaPiesa
-                        } else {
-                            realizatPiesa
-                        }
-                        timpTotalNecesarSecunde += (cantitatePtTimp.toLong() * durataSecundePiesa.toLong())
+                        timpTotalNecesarSecunde += (realizatPiesa.toLong() * durataSecundePiesa.toLong())
                     }
                 }
             }
@@ -442,7 +440,7 @@ fun HartaUtilajeFluxScreen(
             val factorPerioada = when (filtruPerioadaRaportare) {
                 "SAPTAMANA" -> 5f // 5 zile lucrătoare pe săptămână
                 "LUNA" -> 21f    // ~21 zile lucrătoare pe lună
-                else -> 1f       // "ASTAZI", "DATA_EXACTA" sau o zi standard ("TOATE")
+                else -> 1f       // "ASTAZI" sau "DATA_EXACTA"
             }
             val capacitateOreDisponibila = utilaj.numarSchimburi * utilaj.orePerSchimb * factorPerioada
             val timpEfectivOre = timpTotalNecesarSecunde.toFloat() / 3600f
@@ -487,15 +485,15 @@ fun HartaUtilajeFluxScreen(
         extindeRetetaCuFaze(model["retetaBOM"] as? List<*>).map { it + ("modelNume" to (model["modelNume"] ?: "")) }
     })
 
-    fun genereazaRaportScule() {
+    fun genereazaRaportScule(doarVizualizare: Boolean) {
         try {
-            exportaRaportScule(context, utilaje.map { SculeRaport(it, oreSculeMap[it.id].orEmpty(), lucrariCuProduse(it)) }, schimbariScule)
+            exportaRaportScule(context, utilaje.map { SculeRaport(it, oreSculeMap[it.id].orEmpty(), lucrariCuProduse(it)) }, schimbariScule, doarVizualizare)
         } catch (e: Exception) {
             statusMesaj = "Eroare la generarea PDF: ${e.message}"
         }
     }
 
-    fun genereazaRaportMentenanta() {
+    fun genereazaRaportMentenanta(doarVizualizare: Boolean) {
         try {
             val repere = comenziModele.flatMap { extindeRetetaCuFaze(it["retetaBOM"] as? List<*>) }
             val istoric = istoricMentenantaComplet(utilaje, mentenanteSalvate) { utilaj, pana ->
@@ -505,7 +503,7 @@ fun HartaUtilajeFluxScreen(
                     istoricRaportari.filter { ((it["timestamp"] as? Number)?.toLong() ?: 0L) <= pana }
                 )
             }
-            exportaRaportMentenanta(context, utilaje, oreMentenantaMap, istoric)
+            exportaRaportMentenanta(context, utilaje, oreMentenantaMap, istoric, doarVizualizare)
         } catch (e: Exception) {
             statusMesaj = "Eroare la generarea PDF: ${e.message}"
         }
@@ -626,7 +624,6 @@ fun HartaUtilajeFluxScreen(
                         Text("Raportat:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
 
                         listOf(
-                            "TOATE" to "Toate",
                             "ASTAZI" to "Azi",
                             "SAPTAMANA" to "Săpt.",
                             "LUNA" to "Lună"
@@ -700,22 +697,31 @@ fun HartaUtilajeFluxScreen(
 
             AvertizareScule(utilaje, oreSculeMap, onUtilaj = { if (!modReadOnly) utilajSculeId = it })
 
+            // Fiecare raport are lângă el butonul care îl deschide direct
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf<Pair<String, () -> Unit>>(
-                    "📄 RAPORT MENTENANȚĂ" to { genereazaRaportMentenanta() },
-                    "🛠️ RAPORT SCULE" to { genereazaRaportScule() }
-                ).forEach { (text, actiune) ->
+                listOf<Pair<String, (Boolean) -> Unit>>(
+                    "📄 RAPORT MENTENANȚĂ" to { doarVizualizare -> genereazaRaportMentenanta(doarVizualizare) },
+                    "🛠️ RAPORT SCULE" to { doarVizualizare -> genereazaRaportScule(doarVizualizare) }
+                ).forEach { (text, genereaza) ->
                     Button(
-                        onClick = actiune,
+                        onClick = { genereaza(false) },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF37474F)),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(text, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = { genereaza(true) },
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Text("VEZI", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF37474F), maxLines = 1)
                     }
                 }
             }
@@ -938,6 +944,7 @@ fun HartaUtilajeFluxScreen(
                     mapOf(
                         "nume" to nouUtilaj.nume,
                         "cod" to nouUtilaj.cod,
+                        "descriere" to nouUtilaj.descriere,
                         "posX" to nouUtilaj.posX,
                         "posY" to nouUtilaj.posY,
                         "latime" to nouUtilaj.latime,
@@ -964,6 +971,7 @@ fun HartaUtilajeFluxScreen(
                     mapOf(
                         "nume" to uActualizat.nume,
                         "cod" to uActualizat.cod,
+                        "descriere" to uActualizat.descriere,
                         "posX" to uActualizat.posX,
                         "posY" to uActualizat.posY,
                         "latime" to uActualizat.latime,
@@ -1253,6 +1261,7 @@ fun UtilajCardView(
     val oreNecesar = statistica.timpNecesarOre
     val oreDisponibile = statistica.capacitateDisponibilaOre
     val procentAcoperire = statistica.procentAcoperire
+    var descriereDeschisa by remember { mutableStateOf(false) }
     // Portocaliu când utilajul a ajuns la intervalul de mentenanță setat
     val culoareIdentificare = if (mentenantaAtinsa(oreMentenanta, utilaj.mentenantaIntervalOre)) Color(0xFFF57C00) else Color(utilaj.culoareHex)
 
@@ -1366,6 +1375,32 @@ fun UtilajCardView(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
                         )
+                    }
+                    if (utilaj.descriere.isNotBlank()) {
+                        Icon(
+                            Icons.Default.Info,
+                            contentDescription = "Descriere utilaj",
+                            tint = Color(0xFF00838F),
+                            modifier = Modifier.size(16.dp).clickable { descriereDeschisa = true }
+                        )
+                    }
+                }
+
+                // Descrierea ocupă doar spațiul rămas liber pe card; textul complet se deschide la apăsare
+                if (utilaj.descriere.isNotBlank()) {
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                        val linii = with(LocalDensity.current) { (maxHeight.toPx() / 11.sp.toPx()).toInt() }
+                        if (linii >= 1) {
+                            Text(
+                                text = utilaj.descriere,
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
+                                color = Color(0xFF455A64),
+                                maxLines = linii,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth().clickable { descriereDeschisa = true }
+                            )
+                        }
                     }
                 }
 
@@ -1482,6 +1517,28 @@ fun UtilajCardView(
             }
         }
     }
+
+    if (descriereDeschisa) {
+        AlertDialog(
+            onDismissRequest = { descriereDeschisa = false },
+            title = { Text(utilaj.nume.ifBlank { utilaj.cod }, fontWeight = FontWeight.Bold) },
+            text = { Text(utilaj.descriere, modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { descriereDeschisa = false }) { Text("Închide") } }
+        )
+    }
+}
+
+@Composable
+private fun CampDescriereUtilaj(valoare: String, onSchimba: (String) -> Unit) {
+    OutlinedTextField(
+        value = valoare,
+        onValueChange = onSchimba,
+        label = { Text("Descriere utilaj") },
+        supportingText = { Text("Pe card apare cât încape; textul complet se deschide din iconița de informații.") },
+        modifier = Modifier.fillMaxWidth(),
+        minLines = 2,
+        maxLines = 5
+    )
 }
 
 // ================= DIALOGURI PENTRU CONFIGURARE PARAMETRICĂ =================
@@ -1493,6 +1550,7 @@ fun DialogAdaugareUtilaj(
 ) {
     var nume by remember { mutableStateOf("") }
     var cod by remember { mutableStateOf("") }
+    var descriere by remember { mutableStateOf("") }
     var posXText by remember { mutableStateOf("150") }
     var posYText by remember { mutableStateOf("150") }
     var latimeText by remember { mutableStateOf("170") }
@@ -1523,6 +1581,7 @@ fun DialogAdaugareUtilaj(
                         singleLine = true
                     )
                 }
+                item { CampDescriereUtilaj(descriere) { descriere = it } }
                 item {
                     Text("Poziționare Parametrică & Dimensiuni (px/unități):", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1574,6 +1633,7 @@ fun DialogAdaugareUtilaj(
                                 id = idUtilaj,
                                 nume = nume.trim(),
                                 cod = if (cod.isNotBlank()) cod.trim() else "UTL",
+                                descriere = descriere.trim(),
                                 posX = posXText.toFloatOrNull() ?: 100f,
                                 posY = posYText.toFloatOrNull() ?: 100f,
                                 latime = latimeText.toFloatOrNull() ?: 170f,
@@ -1604,6 +1664,7 @@ fun DialogEditareParametrica(
     val context = LocalContext.current
     var nume by remember { mutableStateOf(utilaj.nume) }
     var cod by remember { mutableStateOf(utilaj.cod) }
+    var descriere by remember { mutableStateOf(utilaj.descriere) }
     var posXText by remember { mutableStateOf(utilaj.posX.roundToInt().toString()) }
     var posYText by remember { mutableStateOf(utilaj.posY.roundToInt().toString()) }
     var latimeText by remember { mutableStateOf(utilaj.latime.roundToInt().toString()) }
@@ -1626,7 +1687,7 @@ fun DialogEditareParametrica(
         onDismissRequest = onDismiss,
         title = { Text("Poziționare Parametrică & Dimensiuni", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = nume,
                     onValueChange = { nume = it },
@@ -1639,6 +1700,7 @@ fun DialogEditareParametrica(
                     label = { Text("Cod / Simbol") },
                     modifier = Modifier.fillMaxWidth()
                 )
+                CampDescriereUtilaj(descriere) { descriere = it }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
                         value = posXText,
@@ -1753,6 +1815,7 @@ fun DialogEditareParametrica(
                         utilaj.copy(
                             nume = nume.trim(),
                             cod = cod.trim(),
+                            descriere = descriere.trim(),
                             posX = posXText.toFloatOrNull() ?: utilaj.posX,
                             posY = posYText.toFloatOrNull() ?: utilaj.posY,
                             latime = latimeText.toFloatOrNull() ?: utilaj.latime,

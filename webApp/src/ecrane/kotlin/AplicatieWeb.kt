@@ -127,6 +127,7 @@ private fun Ecran(
         "NomenclatorBOM" -> NomenclatorBomScreen(firestore = firestore, onBackClick = inapoi)
         "LansarePlan" -> LansarePlanScreen(firestore = firestore, onBackClick = inapoi)
         "RapoartareSaptamanaLuna" -> RaportIstoricScreen(firestore = firestore, userData = userData, onBackClick = inapoi)
+        "RaportNeconforme" -> RaportNeconformeScreen(firestore = firestore)
         "FisaZilnicaOperatori" -> FisaZilnicaOperatoriScreen(firestore = firestore, userData = userData, onBackClick = inapoi)
         "TrasabilitateArbore" -> TrasabilitateArboreScreen(firestore = firestore, onBackClick = inapoi)
         "Tutorial" -> TutorialScreen(userData = userData, onBackClick = inapoi)

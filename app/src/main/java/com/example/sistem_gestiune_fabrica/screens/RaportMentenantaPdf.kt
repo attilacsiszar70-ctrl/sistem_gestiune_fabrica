@@ -155,11 +155,13 @@ internal val ROSU_PDF get() = Color.rgb(198, 40, 40)
 internal val VERDE_PDF get() = Color.rgb(46, 125, 50)
 internal val PORTOCALIU_PDF get() = Color.rgb(230, 81, 0)
 
-private fun tabeleMentenanta(utilaje: List<UtilajModel>, oreCurente: Map<String, Float>, istoric: List<EvenimentMentenanta>): List<TabelPdf> =
+internal fun descrierePdf(utilaj: UtilajModel) = utilaj.descriere.ifBlank { "–" } to Color.BLACK
+
+internal fun tabeleMentenanta(utilaje: List<UtilajModel>, oreCurente: Map<String, Float>, istoric: List<EvenimentMentenanta>): List<TabelPdf> =
     listOf(
         TabelPdf(
             "SITUAȚIA ACTUALĂ",
-            listOf("Utilaj" to 120f, "Ore de la ultima" to 85f, "Interval" to 60f, "Stare" to 92f, "Ultima mentenanță" to 190f),
+            listOf("Utilaj" to 100f, "Descriere" to 137f, "Ore de la ultima" to 75f, "Interval" to 50f, "Stare" to 75f, "Ultima mentenanță" to 110f),
             utilaje.sortedBy { numeUtilajComplet(it).lowercase() }.map { utilaj ->
                 val oreUtilaj = oreCurente[utilaj.id] ?: 0f
                 val interval = utilaj.mentenantaIntervalOre
@@ -172,6 +174,7 @@ private fun tabeleMentenanta(utilaje: List<UtilajModel>, oreCurente: Map<String,
                 val ultima = istoric.firstOrNull { it.utilajId == utilaj.id }
                 listOf(
                     numeUtilajComplet(utilaj) to Color.BLACK,
+                    descrierePdf(utilaj),
                     ore(oreUtilaj) to Color.BLACK,
                     (if (interval > 0f) "${interval.toInt()} h" else "–") to Color.BLACK,
                     stare,
@@ -196,16 +199,29 @@ private fun tabeleMentenanta(utilaje: List<UtilajModel>, oreCurente: Map<String,
         )
     )
 
-fun exportaRaportMentenanta(context: Context, utilaje: List<UtilajModel>, oreCurente: Map<String, Float>, istoric: List<EvenimentMentenanta>) =
-    exportaRaportPdf(context, "RAPORT MENTENANȚĂ UTILAJE", "Raport mentenanță", "Raport_Mentenanta", tabeleMentenanta(utilaje, oreCurente, istoric))
+fun exportaRaportMentenanta(context: Context, utilaje: List<UtilajModel>, oreCurente: Map<String, Float>, istoric: List<EvenimentMentenanta>, doarVizualizare: Boolean) =
+    exportaRaportPdf(context, "RAPORT MENTENANȚĂ UTILAJE", "Raport mentenanță", "Raport_Mentenanta", tabeleMentenanta(utilaje, oreCurente, istoric), doarVizualizare)
 
-internal fun exportaRaportPdf(context: Context, titlu: String, nume: String, numeFisier: String, tabele: List<TabelPdf>) {
+internal fun exportaRaportPdf(context: Context, titlu: String, nume: String, numeFisier: String, tabele: List<TabelPdf>, doarVizualizare: Boolean) =
+    exportaPdf(context, nume, numeFisier, doarVizualizare) { scrieRaportPdf(titlu, nume, tabele, it) }
+
+/** Scrie PDF-ul și îl deschide direct sau arată lista de aplicații pentru trimitere. */
+internal fun exportaPdf(context: Context, nume: String, numeFisier: String, doarVizualizare: Boolean, scrie: (OutputStream) -> Unit) {
     val dosar = File(context.cacheDir, "rapoarte_mentenanta").apply { mkdirs() }
     val fisier = File(dosar, "${numeFisier}_${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}.pdf")
-    FileOutputStream(fisier).use { scrieRaportPdf(titlu, nume, tabele, it) }
+    FileOutputStream(fisier).use { scrie(it) }
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", fisier)
+    if (doarVizualizare) {
+        val vizualizare = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        // Fără aplicație de PDF pe telefon se deschide mai jos lista de trimitere
+        if (runCatching { context.startActivity(vizualizare) }.isSuccess) return
+    }
     val trimite = Intent(Intent.ACTION_SEND).apply {
         type = "application/pdf"
-        putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", fisier))
+        putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_SUBJECT, nume)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }

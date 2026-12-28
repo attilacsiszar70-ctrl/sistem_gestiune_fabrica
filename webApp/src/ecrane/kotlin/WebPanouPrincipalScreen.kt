@@ -164,6 +164,7 @@ fun WebPanouPrincipalScreen(
                     if (sef) add(OptiuneMeniu("FisaZilnicaOperatori", "Fișă zilnică operatori", "Situația zilnică totalizată", Icons.Filled.Description))
                     else add(OptiuneMeniu("FisaZilnicaOperatori", "Fișa mea zilnică", "Activitatea ta raportată", Icons.Filled.Description))
                     if (drepturi.are("rapoarte_analiza")) add(OptiuneMeniu("RapoartareSaptamanaLuna", "Rapoarte producție", "Istoricul producției", Icons.Filled.BarChart))
+                    if (sef || drepturi.admin || drepturi.are("rapoarte_analiza")) add(OptiuneMeniu("RaportNeconforme", "Piese neconforme", "Pe scaune, ateliere și repere", Icons.Filled.ReportProblem))
                     if (drepturi.are("dashboard") || drepturi.are("detector_gatuiri") || drepturi.admin) add(OptiuneMeniu("CapacitateProductie", "Analiză predictivă", "Capacitatea de producție pe secții", Icons.Filled.Insights))
                     if (drepturi.are("retete_nomenclator")) add(OptiuneMeniu("GraficNormeConsum", "Grafic norme consum", "Normele de consum pe produs", Icons.Filled.StackedLineChart))
                 },
