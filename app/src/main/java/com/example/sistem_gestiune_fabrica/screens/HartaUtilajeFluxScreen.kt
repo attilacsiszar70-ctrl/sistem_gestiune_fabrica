@@ -94,7 +94,7 @@ data class UtilajModel(
     val inaltime: Float = 150f,
     val fazeAsociate: List<String> = emptyList(), // Faze pe care le execută acest utilaj
     val pieseAsociate: List<String> = emptyList(), // ID-uri de repere atașate direct acestui utilaj
-    val durateOperareSecunde: Map<String, Int> = emptyMap(), // cheie (piesa sau faza) -> secunde/bucata
+    val durateOperareSecunde: Map<String, Double> = emptyMap(), // cheie (piesa sau faza) -> secunde/bucata
     val fazePiese: Map<String, List<FazaPiesa>> = emptyMap(), // piesa -> fazele ei pe acest utilaj
     val numarSchimburi: Int = 1, // 1, 2 sau 3 schimburi (8 ore / schimb)
     val orePerSchimb: Float = 8f, // implicit 8h / schimb
@@ -125,8 +125,8 @@ fun citesteUtilaj(id: String, data: Map<String, Any?>): UtilajModel =
         durateOperareSecunde = ((data["durateOperareSecunde"] as? Map<*, *>) ?: emptyMap<Any, Any>())
             .mapNotNull { (k, v) ->
                 val kStr = k?.toString() ?: return@mapNotNull null
-                val vInt = (v as? Number)?.toInt() ?: return@mapNotNull null
-                kStr to vInt
+                val secunde = (v as? Number)?.toDouble() ?: return@mapNotNull null
+                kStr to rotunjesteSecunde(secunde)
             }.toMap(),
         fazePiese = citesteFazePiese(data["fazePiese"]),
         numarSchimburi = (data["numarSchimburi"] as? Number)?.toInt() ?: 1,
@@ -201,6 +201,7 @@ fun HartaUtilajeFluxScreen(
     var istoricRaportari by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
     var mentenanteSalvate by remember { mutableStateOf<List<EvenimentMentenanta>>(emptyList()) }
     var schimbariScule by remember { mutableStateOf<List<SchimbareScula>>(emptyList()) }
+    var calendarLucru by remember { mutableStateOf(CalendarLucru()) }
     var modelSelectatId by remember { mutableStateOf("TOATE") }
 
     // Filtru Timp Raportare: "ASTAZI", "SAPTAMANA", "LUNA", "DATA_EXACTA"
@@ -208,8 +209,9 @@ fun HartaUtilajeFluxScreen(
     var dataExactaSelectata by remember { mutableStateOf("") }
 
     // Zoom & Pan Canvas
-    var scale by remember { mutableFloatStateOf(1f) }
-    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var vedere by remember { mutableStateOf(VedereHarta()) }
+    val scale = vedere.zoom
+    val panOffset = vedere.deplasare
 
     // Dialoguri & Moduri
     var dialogAdaugaUtilajDeschis by remember { mutableStateOf(false) }
@@ -271,6 +273,10 @@ fun HartaUtilajeFluxScreen(
             if (snap != null) {
                 schimbariScule = snap.documents.map { citesteSchimbareScula(it.data.orEmpty()) }.sortedByDescending { it.timestamp }
             }
+        }
+        // Zilele libere și schimburile din calendarul de activitate
+        firestore.collection("setari_sistem").addSnapshotListener { snap, _ ->
+            if (snap != null) calendarLucru = citesteCalendarLucru(snap.documents.find { it.id == DOCUMENT_CALENDAR }?.data)
         }
         // Ascultăm atelierele salvate pe hartă
         firestore.collection("harta_ateliere").addSnapshotListener { snap, _ ->
@@ -351,7 +357,7 @@ fun HartaUtilajeFluxScreen(
     val infoToateReperele = remember(comenziModele) { infoRepere(comenziModele) }
 
     // Calculăm statistica: realizat, țintă plan, procent producție, capacitate timp și procent de acoperire
-    val progresUtilajeMap = remember(utilaje, comenziModele, istoricRaportari, modelSelectatId, filtruPerioadaRaportare, dataExactaSelectata) {
+    val progresUtilajeMap = remember(utilaje, comenziModele, istoricRaportari, modelSelectatId, filtruPerioadaRaportare, dataExactaSelectata, calendarLucru) {
         val rez = mutableMapOf<String, StatisticaUtilaj>()
 
         val fusOrarRo = TimeZone.getTimeZone("Europe/Bucharest")
@@ -380,6 +386,16 @@ fun HartaUtilajeFluxScreen(
             }
         }
 
+        // Zilele perioadei alese, cu schimburile din calendar
+        val azi = intervalFisa(PerioadaFisa.ZI, acumMs)
+        val zilePerioada = when (filtruPerioadaRaportare) {
+            "ASTAZI" -> azi
+            "SAPTAMANA" -> intervalFisa(PerioadaFisa.ZI, acumMs - 6L * msPerZi).first..azi.last
+            "DATA_EXACTA" -> citesteDataLansare(dataExactaSelectata)?.let { intervalFisa(PerioadaFisa.ZI, it) } ?: LongRange.EMPTY
+            else -> intervalFisa(PerioadaFisa.ZI, acumMs - 29L * msPerZi).first..azi.last
+        }
+        val programPeSector = utilaje.map { it.atelier }.distinct().associateWith { programZile(calendarLucru.pentru(it), zilePerioada, zilePerioada.last) }
+
         val comenziRelevante = if (modelSelectatId == "TOATE") {
             comenziModele.filter { it["stare"]?.toString() == "In Lucru" || it["stare"] == null }
         } else {
@@ -390,7 +406,7 @@ fun HartaUtilajeFluxScreen(
         utilaje.map { cuPieseDinAlteAteliere(it, toateReperele) }.forEach { utilaj ->
             var tintaTotala = 0
             var realizatTotal = 0
-            var timpTotalNecesarSecunde = 0L
+            var timpTotalNecesarSecunde = 0.0
 
             comenziRelevante.forEach { comanda ->
                 val cantScaune = (comanda["cantitateScaune"] as? Number)?.toInt() ?: 0
@@ -427,7 +443,7 @@ fun HartaUtilajeFluxScreen(
                         realizatTotal += realizatPiesa
 
                         // Timpul efectiv lucrat calculat pe baza cantității raportate în perioada aleasă (ex: Azi)
-                        timpTotalNecesarSecunde += (realizatPiesa.toLong() * durataSecundePiesa.toLong())
+                        timpTotalNecesarSecunde += realizatPiesa * durataSecundePiesa
                     }
                 }
             }
@@ -436,13 +452,7 @@ fun HartaUtilajeFluxScreen(
                 ((realizatTotal.toFloat() / tintaTotala.toFloat()) * 100f).coerceAtMost(100f)
             } else if (realizatTotal > 0) 100f else 0f
 
-            // Calcul capacitate disponibilă a utilajului în funcție de numărul de schimburi și perioada selectată
-            val factorPerioada = when (filtruPerioadaRaportare) {
-                "SAPTAMANA" -> 5f // 5 zile lucrătoare pe săptămână
-                "LUNA" -> 21f    // ~21 zile lucrătoare pe lună
-                else -> 1f       // "ASTAZI" sau "DATA_EXACTA"
-            }
-            val capacitateOreDisponibila = utilaj.numarSchimburi * utilaj.orePerSchimb * factorPerioada
+            val capacitateOreDisponibila = oreDisponibile(utilaj, programPeSector.getValue(utilaj.atelier))
             val timpEfectivOre = timpTotalNecesarSecunde.toFloat() / 3600f
             val procentAcoperire = if (capacitateOreDisponibila > 0f) {
                 (timpEfectivOre / capacitateOreDisponibila) * 100f
@@ -473,6 +483,7 @@ fun HartaUtilajeFluxScreen(
         utilaje.associate { u -> u.id to u.scule.associate { it.id to oreScula(u, it, repere, istoricRaportari) } }
     }
     var utilajSculeId by remember { mutableStateOf<String?>(null) }
+    var raportAcoperireDeschis by remember { mutableStateOf(false) }
 
     // Drepturi: mentenanța ține de inginerul de mentenanță, sculele de responsabilul de scule al sectorului
     val areDreptMentenanta = poateModificaMentenanta(userData)
@@ -521,7 +532,7 @@ fun HartaUtilajeFluxScreen(
 
 
                 actions = {
-                    IconButton(onClick = { scale = 1f; panOffset = Offset.Zero }) {
+                    IconButton(onClick = { vedere = VedereHarta() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Reset Zoom", tint = Color.White)
                     }
                     if (poateEditaHarta) Button(
@@ -726,14 +737,23 @@ fun HartaUtilajeFluxScreen(
                 }
             }
 
+            Button(
+                onClick = { raportAcoperireDeschis = true },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00695C)),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+            ) {
+                Text("📊 RAPORT ACOPERIRE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+            }
+
             // --- ZONA INTERACTIVĂ A HĂRȚII / CANVAS CU ZOOM & PAN ---
             val densitate = LocalDensity.current.density
             val legaturi = remember(conexiuni, utilaje, repereDinBom, densitate) {
                 legaturiFlux(conexiuni, utilaje, repereDinBom.toMap(), densitate)
             }
             val transformableState = rememberTransformableState { zoomChange, offsetChange, _ ->
-                scale = (scale * zoomChange).coerceIn(0.4f, 2.5f)
-                panOffset += offsetChange
+                vedere = vedere.marita(zoomChange).let { it.copy(deplasare = it.deplasare + offsetChange) }
             }
 
             Box(
@@ -741,6 +761,7 @@ fun HartaUtilajeFluxScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .clipToBounds()
+                    .zoomCuRotita { factor, punct -> vedere = vedere.marita(factor, punct) }
                     .transformable(state = transformableState)
                     .background(Color(0xFFF5F7FA))
             ) {
@@ -885,6 +906,13 @@ fun HartaUtilajeFluxScreen(
 
                 // 5. Numele fazelor transferate, deasupra utilajelor ca să rămână lizibile
                 EticheteFlux(legaturi, Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = panOffset.x, translationY = panOffset.y))
+
+                ButoaneZoom(
+                    zoom = scale,
+                    onZoom = { vedere = vedere.marita(it) },
+                    onInitial = { vedere = VedereHarta() },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                )
             }
         }
     }
@@ -992,6 +1020,12 @@ fun HartaUtilajeFluxScreen(
     }
 
     // --- DIALOG 3: GESTIONARE FAZE & REPERE ASOCIATE UTILAJULUI ---
+    if (raportAcoperireDeschis) {
+        val repere = remember(comenziModele) { comenziModele.flatMap { extindeRetetaCuFaze(it["retetaBOM"] as? List<*>) } }
+        DialogRaportAcoperire(utilaje, repere, istoricRaportari, calendarLucru,
+            perioadaInitiala = if (filtruPerioadaRaportare == "LUNA") PerioadaFisa.LUNA else PerioadaFisa.SAPTAMANA, onInchide = { raportAcoperireDeschis = false })
+    }
+
     if (dialogFazeDeschis && utilajSelectatPtFaze != null) {
         val targetUtilaj = utilajSelectatPtFaze!!
         DialogGestionareFazeUtilaj(
@@ -1847,12 +1881,12 @@ fun DialogGestionareFazeUtilaj(
     conexiuniExistente: List<ConexiuneFlux>,
     toateUtilajele: List<UtilajModel>,
     onDismiss: () -> Unit,
-    onSalveazaFazeSiPiese: (List<String>, List<String>, Map<String, Int>, Map<String, List<FazaPiesa>>) -> Unit,
+    onSalveazaFazeSiPiese: (List<String>, List<String>, Map<String, Double>, Map<String, List<FazaPiesa>>) -> Unit,
     onStergeConexiune: (String) -> Unit
 ) {
     val fazeCurente = remember { mutableStateListOf<String>().apply { addAll(utilaj.fazeAsociate) } }
     val pieseCurente = remember { mutableStateListOf<String>().apply { addAll(utilaj.pieseAsociate) } }
-    val durateMap = remember { mutableStateMapOf<String, Int>().apply { putAll(utilaj.durateOperareSecunde) } }
+    val durateMap = remember { mutableStateMapOf<String, Double>().apply { putAll(utilaj.durateOperareSecunde) } }
     val fazePiese = remember { mutableStateMapOf<String, List<FazaPiesa>>().apply { putAll(utilaj.fazePiese) } }
 
     var textFazaNoua by remember { mutableStateOf("") }
@@ -1901,10 +1935,10 @@ fun DialogGestionareFazeUtilaj(
                         }
                         OutlinedTextField(
                             value = durataSecundeInput,
-                            onValueChange = { durataSecundeInput = it },
+                            onValueChange = { durataSecundeInput = filtreazaSecunde(it) },
                             label = { Text("Sec") },
                             modifier = Modifier.weight(0.7f),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true
                         )
                         Button(
@@ -1913,7 +1947,7 @@ fun DialogGestionareFazeUtilaj(
                                     if (!pieseCurente.contains(reperSelectatNou)) {
                                         pieseCurente.add(reperSelectatNou)
                                     }
-                                    val sec = durataSecundeInput.toIntOrNull() ?: 60
+                                    val sec = citesteSecunde(durataSecundeInput) ?: 60.0
                                     // La o piesă cu faze, timpul rămâne suma fazelor
                                     if (fazePiese[reperSelectatNou].isNullOrEmpty()) durateMap[reperSelectatNou] = sec
                                     reperSelectatNou = ""
@@ -1933,7 +1967,7 @@ fun DialogGestionareFazeUtilaj(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             pieseCurente.forEach { rId -> key(rId) {
                                 val info = infoRepere[rId] ?: InfoReper(rId, "nu mai apare în nicio rețetă")
-                                val sec = durateMap[rId] ?: 0
+                                val sec = durateMap[rId] ?: 0.0
                                 val faze = fazePiese[rId].orEmpty()
                                 Surface(
                                     color = Color(0xFFE8F5E9),
@@ -1949,27 +1983,12 @@ fun DialogGestionareFazeUtilaj(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("🧩 ${info.denumire}", fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1B5E20))
                                             if (info.produse.isNotEmpty()) Text(info.produse, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF455A64))
-                                            Text((if (faze.isEmpty()) "Timp ciclu" else "Total faze") + ": $sec sec/buc (${String.format(Locale.getDefault(), "%.1f", sec / 60f)} min)", fontSize = 9.5.sp, color = Color(0xFF2E7D32))
+                                            Text((if (faze.isEmpty()) "Timp ciclu" else "Total faze") + ": ${formatSecunde(sec)} sec/buc (${String.format(Locale.getDefault(), "%.2f", sec / 60)} min)", fontSize = 9.5.sp, color = Color(0xFF2E7D32))
                                         }
 
                                         // Câmp de editare rapidă a duratei (secunde)
                                         if (faze.isEmpty()) {
-                                        var editSecundeText by remember(sec) { mutableStateOf(sec.toString()) }
-                                        OutlinedTextField(
-                                            value = editSecundeText,
-                                            onValueChange = {
-                                                editSecundeText = it
-                                                val nSec = it.toIntOrNull()
-                                                if (nSec != null && nSec >= 0) {
-                                                    durateMap[rId] = nSec
-                                                }
-                                            },
-                                            label = { Text("Sec", fontSize = 10.sp) },
-                                            modifier = Modifier.width(82.dp),
-                                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            singleLine = true
-                                        )
+                                            CampSecunde(secunde = sec, onSchimba = { nou -> if (nou != null) durateMap[rId] = nou })
 
                                         }
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -1984,7 +2003,7 @@ fun DialogGestionareFazeUtilaj(
                                         onSchimba = { noi ->
                                             fazePiese[rId] = noi
                                             // Timpul piesei pe utilaj este suma fazelor; fără faze rămâne ultimul timp
-                                            if (noi.isNotEmpty()) durateMap[rId] = noi.sumOf { it.secunde }
+                                            if (noi.isNotEmpty()) durateMap[rId] = rotunjesteSecunde(noi.sumOf { it.secunde })
                                         }
                                     )
                                     }
@@ -2016,10 +2035,10 @@ fun DialogGestionareFazeUtilaj(
                         }
                         OutlinedTextField(
                             value = durataSecundeInput,
-                            onValueChange = { durataSecundeInput = it },
+                            onValueChange = { durataSecundeInput = filtreazaSecunde(it) },
                             label = { Text("Sec") },
                             modifier = Modifier.weight(0.7f),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true
                         )
                         Button(
@@ -2029,7 +2048,7 @@ fun DialogGestionareFazeUtilaj(
                                     if (!fazeCurente.contains(fzTrim)) {
                                         fazeCurente.add(fzTrim)
                                     }
-                                    val sec = durataSecundeInput.toIntOrNull() ?: 60
+                                    val sec = citesteSecunde(durataSecundeInput) ?: 60.0
                                     durateMap[fzTrim] = sec
                                     textFazaNoua = ""
                                 }
@@ -2048,8 +2067,8 @@ fun DialogGestionareFazeUtilaj(
                         Text("Nu are încă faze atașate.", fontSize = 10.sp, color = Color.Gray)
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            fazeCurente.forEach { fz ->
-                                val sec = durateMap[fz] ?: 0
+                            fazeCurente.forEach { fz -> key(fz) {
+                                val sec = durateMap[fz] ?: 0.0
                                 Surface(
                                     color = Color(0xFFE0F2F1),
                                     shape = RoundedCornerShape(6.dp),
@@ -2062,26 +2081,11 @@ fun DialogGestionareFazeUtilaj(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("✔️ $fz", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                            Text("Timp ciclu: $sec sec/buc (${String.format(Locale.getDefault(), "%.1f", sec / 60f)} min)", fontSize = 9.5.sp, color = Color(0xFF004D40))
+                                            Text("Timp ciclu: ${formatSecunde(sec)} sec/buc (${String.format(Locale.getDefault(), "%.2f", sec / 60)} min)", fontSize = 9.5.sp, color = Color(0xFF004D40))
                                         }
 
                                         // Câmp de editare rapidă a duratei (secunde)
-                                        var editSecundeText by remember(sec) { mutableStateOf(sec.toString()) }
-                                        OutlinedTextField(
-                                            value = editSecundeText,
-                                            onValueChange = {
-                                                editSecundeText = it
-                                                val nSec = it.toIntOrNull()
-                                                if (nSec != null && nSec >= 0) {
-                                                    durateMap[fz] = nSec
-                                                }
-                                            },
-                                            label = { Text("Sec", fontSize = 10.sp) },
-                                            modifier = Modifier.width(82.dp),
-                                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            singleLine = true
-                                        )
+                                        CampSecunde(secunde = sec, onSchimba = { nou -> if (nou != null) durateMap[fz] = nou })
 
                                         Spacer(modifier = Modifier.width(4.dp))
                                         IconButton(onClick = { fazeCurente.remove(fz); durateMap.remove(fz) }, modifier = Modifier.size(24.dp)) {
@@ -2089,7 +2093,7 @@ fun DialogGestionareFazeUtilaj(
                                         }
                                     }
                                 }
-                            }
+                            } }
                         }
                     }
                 }

@@ -62,4 +62,14 @@ class CompatJavaTest {
         }
         assertEquals(String.format(ro, "%d-S%02d %02d.%02d.%04d %s 100%%", 2026, 5, 1, 12, 2026, "x"), formateazaText("%d-S%02d %02d.%02d.%04d %s 100%%", ',', arrayOf(2026, 5, 1, 12, 2026, "x")))
     }
+
+    /** Sfârșitul lunii se află adunând 31 de zile și alegând apoi ziua 1. */
+    @Test fun setDupaAddPornesteDeLaDataNoua() {
+        val zona = java.util.TimeZone.getTimeZone("Europe/Bucharest")
+        for (luna in 0..35) {
+            val inceput = java.util.Calendar.getInstance(zona).apply { clear(); set(2026, luna, 1) }.timeInMillis
+            val asteptat = java.util.Calendar.getInstance(zona).apply { timeInMillis = inceput; add(java.util.Calendar.DAY_OF_YEAR, 31); set(java.util.Calendar.DAY_OF_MONTH, 1) }.timeInMillis
+            assertEquals(asteptat, compat.CalendarRomania(inceput).apply { adauga(6, 31); pune(5, 1) }.moment(), "luna $luna")
+        }
+    }
 }

@@ -9,7 +9,7 @@ class AvertizareMentenantaTest {
     // 36 s / buc: 100 buc = 1 oră
     private fun utilaj(cod: String, interval: Float) = UtilajModel(
         id = cod, cod = cod, nume = "INV", atelier = "Atelier1", pieseAsociate = listOf("spatar"),
-        durateOperareSecunde = mapOf("spatar" to 36), mentenantaIntervalOre = interval
+        durateOperareSecunde = mapOf("spatar" to 36.0), mentenantaIntervalOre = interval
     )
     private val comenzi = listOf(mapOf("retetaBOM" to listOf(mapOf("reperId" to "spatar", "atelierAsociat" to "Atelier1"))))
     private val raportari = listOf(mapOf("articolId" to "spatar", "cantitateOk" to 800L, "timestamp" to 5L, "atelier" to "Atelier1"))

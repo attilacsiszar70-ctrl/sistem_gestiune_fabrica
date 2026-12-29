@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MentenantaUtilajeTest {
-    private val cnc = UtilajModel(id = "cnc", atelier = "Atelier1", pieseAsociate = listOf("spatar"), durateOperareSecunde = mapOf("spatar" to 10))
+    private val cnc = UtilajModel(id = "cnc", atelier = "Atelier1", pieseAsociate = listOf("spatar"), durateOperareSecunde = mapOf("spatar" to 10.0))
     private fun raport(reper: String, buc: Int, ts: Long, atelier: String = "Atelier1") =
         mapOf("articolId" to reper, "cantitateOk" to buc.toLong(), "timestamp" to ts, "atelier" to atelier)
     private val spatar = mapOf("reperId" to "spatar", "atelierAsociat" to "Atelier1")
@@ -29,7 +29,7 @@ class MentenantaUtilajeTest {
 
     @Test
     fun piesaAtasataDinAltAtelierSeNumaraDinAtelierulEi() {
-        val flat = cnc.copy(pieseAsociate = listOf("spatar", "traversa_white"), durateOperareSecunde = mapOf("spatar" to 10, "traversa_white" to 60))
+        val flat = cnc.copy(pieseAsociate = listOf("spatar", "traversa_white"), durateOperareSecunde = mapOf("spatar" to 10.0, "traversa_white" to 60.0))
         val traversa = mapOf("reperId" to "traversa_white", "atelierAsociat" to "Atelier3")
         val spatarBrut = mapOf("reperId" to "spatar", "atelierAsociat" to "Atelier0")
         val repere = listOf(spatar, spatarBrut, traversa)
@@ -45,7 +45,7 @@ class MentenantaUtilajeTest {
 
     @Test
     fun utilajulDeFazaNumaraDoarFazaLui() {
-        val uv = UtilajModel(id = "uv", atelier = "Atelier3", fazeAsociate = listOf("UV"), durateOperareSecunde = mapOf("UV" to 36))
+        val uv = UtilajModel(id = "uv", atelier = "Atelier3", fazeAsociate = listOf("UV"), durateOperareSecunde = mapOf("UV" to 36.0))
         val repere = extindeRetetaCuFaze(listOf(mapOf("reperId" to "sezut", "atelierAsociat" to "Atelier3", "fazaPrelucrare" to "Pulverizat, UV")))
         assertFalse(reperApartineUtilajului(uv, repere[0]))
         assertTrue(reperApartineUtilajului(uv, repere[1]))

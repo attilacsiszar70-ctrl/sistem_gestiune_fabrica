@@ -55,7 +55,7 @@ data class SculaModel(
 )
 
 /** O piesă sau o fază a ei, lucrată pe utilaj. */
-data class LucrareUtilaj(val id: String, val denumire: String, val secunde: Int, val produse: List<String> = emptyList())
+data class LucrareUtilaj(val id: String, val denumire: String, val secunde: Double, val produse: List<String> = emptyList())
 
 fun citesteScule(valoare: Any?): List<SculaModel> =
     (valoare as? Map<*, *>).orEmpty().mapNotNull { (id, date) ->
@@ -109,7 +109,7 @@ fun oreScula(utilajHarta: UtilajModel, scula: SculaModel, repere: List<Map<*, *>
         when {
             faze.isNotEmpty() -> faze.filter { idFazaPiesa(id, it.nume) in lucrari }.sumOf { it.secunde }
             id in lucrari -> secunde
-            else -> 0
+            else -> 0.0
         }
     }
     return oreLucrate(utilaj, durate, raportari, scula.resetTimestamp)
@@ -286,7 +286,7 @@ private fun CardScula(
                 "Folosită la: " + lucrari.map { it.denumire }.distinct().joinToString(", ").ifEmpty { "nicio fază de pe acest utilaj" },
                 fontSize = 12.sp
             )
-            val faraTimp = lucrari.filter { it.secunde <= 0 }
+            val faraTimp = lucrari.filter { it.secunde <= 0.0 }
             if (faraTimp.isNotEmpty()) {
                 Text("Fără timp ciclu, nu se numără: ${faraTimp.joinToString(", ") { it.denumire }}", fontSize = 12.sp, color = Color(0xFFC62828))
             }
@@ -349,9 +349,9 @@ private fun DialogEditareScula(scula: SculaModel, lucrari: List<LucrareUtilaj>, 
                             Text(lucrare.denumire, fontSize = 14.sp)
                             Text(
                                 lucrare.produse.joinToString(", ").ifEmpty { lucrare.id } + " • " +
-                                    if (lucrare.secunde > 0) "${lucrare.secunde} sec/buc" else "fără timp ciclu, nu se poate număra",
+                                    if (lucrare.secunde > 0.0) "${formatSecunde(lucrare.secunde)} sec/buc" else "fără timp ciclu, nu se poate număra",
                                 fontSize = 11.sp,
-                                color = if (lucrare.secunde > 0) Color.Gray else Color(0xFFC62828)
+                                color = if (lucrare.secunde > 0.0) Color.Gray else Color(0xFFC62828)
                             )
                         }
                     }

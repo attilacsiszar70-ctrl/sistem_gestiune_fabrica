@@ -119,6 +119,7 @@ class CalendarRomania(private var ms: Long) {
             14 -> momentNou(ms + v)
             else -> error("Câmp de calendar neacceptat: $camp")
         }
+        moment() // ca în Java, add() se aplică pe loc: altfel un set() de după ar porni de la luna veche
     }
 }
 

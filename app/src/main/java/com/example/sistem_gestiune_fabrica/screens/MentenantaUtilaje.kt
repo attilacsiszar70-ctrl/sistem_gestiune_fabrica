@@ -74,35 +74,35 @@ fun reperApartineUtilajului(utilaj: UtilajModel, comp: Map<*, *>): Boolean {
 }
 
 /** Secunde pe bucată setate pe utilaj pentru această piesă sau fază. */
-fun durataReperSecunde(utilaj: UtilajModel, comp: Map<*, *>): Int {
+fun durataReperSecunde(utilaj: UtilajModel, comp: Map<*, *>): Double {
     val fazaPrelucrare = comp["fazaPrelucrare"]?.toString() ?: ""
     return utilaj.durateOperareSecunde[comp["reperId"]?.toString() ?: ""]
         ?: utilaj.durateOperareSecunde[fazaPrelucrare]
         ?: utilaj.durateOperareSecunde.entries.find { fazaPrelucrare.contains(it.key, ignoreCase = true) }?.value
         ?: utilaj.durateOperareSecunde[comp["reperParinte"]?.toString() ?: ""]
-        ?: 0
+        ?: 0.0
 }
 
 /** Secundele pe bucată pentru fiecare piesă sau fază lucrată pe utilaj, după codul din raportări. */
-fun durateLucrari(utilaj: UtilajModel, repere: List<Map<*, *>>): Map<String, Int> {
-    val durate = utilaj.pieseAsociate.associateWith { utilaj.durateOperareSecunde[it] ?: 0 }.toMutableMap()
+fun durateLucrari(utilaj: UtilajModel, repere: List<Map<*, *>>): Map<String, Double> {
+    val durate = utilaj.pieseAsociate.associateWith { utilaj.durateOperareSecunde[it] ?: 0.0 }.toMutableMap()
     repere.filter { reperApartineUtilajului(utilaj, it) }.forEach { comp ->
         val reperId = comp["reperId"]?.toString() ?: ""
-        durate[reperId] = maxOf(durate[reperId] ?: 0, durataReperSecunde(utilaj, comp))
+        durate[reperId] = maxOf(durate[reperId] ?: 0.0, durataReperSecunde(utilaj, comp))
     }
     return durate
 }
 
 /** Orele raportate după [dupa]: bucățile fiecărei piese din [durate] × durata ei. */
-fun oreLucrate(utilaj: UtilajModel, durate: Map<String, Int>, raportari: List<Map<*, *>>, dupa: Long): Float {
+fun oreLucrate(utilaj: UtilajModel, durate: Map<String, Double>, raportari: List<Map<*, *>>, dupa: Long): Float {
     val secunde = raportari.sumOf { rap ->
         val dupaResetare = ((rap["timestamp"] as? Number)?.toLong() ?: 0L) > dupa
         val inAtelier = utilaj.atelier.isEmpty() || (rap["articolId"]?.toString() ?: "") in utilaj.pieseAltAtelier ||
             (rap["atelier"]?.toString() ?: "").equals(utilaj.atelier, ignoreCase = true)
-        if (!dupaResetare || !inAtelier) 0L
-        else ((rap["cantitateOk"] as? Number)?.toLong() ?: 0L) * (durate[rap["articolId"]?.toString() ?: ""] ?: 0)
+        if (!dupaResetare || !inAtelier) 0.0
+        else ((rap["cantitateOk"] as? Number)?.toLong() ?: 0L) * (durate[rap["articolId"]?.toString() ?: ""] ?: 0.0)
     }
-    return secunde / 3600f
+    return (secunde / 3600).toFloat()
 }
 
 /**

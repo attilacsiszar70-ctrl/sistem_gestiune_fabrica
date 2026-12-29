@@ -977,6 +977,7 @@ class MainActivity : ComponentActivity() {
                                     
                                     // Meniul principal, grupat pe secțiuni; fiecare opțiune apare doar dacă utilizatorul are dreptul aferent
                                     item {
+                                        var calendarDeschis by remember { mutableStateOf(false) }
                                         SectiuneMeniu("Producție", buildList {
                                             if (esteSefSauAdmin || areDreptSarciniMaistri || areDreptAdmin) {
                                                 add(OptiuneMeniu("SarciniMaistri", "Sarcini maiștri", "Organizarea și urmărirea sarcinilor", Icons.Filled.Checklist))
@@ -985,8 +986,10 @@ class MainActivity : ComponentActivity() {
                                                 add(OptiuneMeniu("LansarePlan", "Lansare planuri", "Lansarea logistică a planurilor", Icons.Filled.RocketLaunch))
                                             }
                                             add(OptiuneMeniu("HartaUtilajeFlux", "Hartă utilaje", "Utilaje și flux tehnologic", Icons.Filled.Map))
+                                            add(OptiuneMeniu("CalendarLucru", "Calendar de activitate", "Zile libere și schimburi, pe fabrică și pe sectoare", Icons.Filled.CalendarMonth))
                                             add(OptiuneMeniu("TrasabilitateArbore", "Trasabilitate", "Trasabilitate și arbore produs", Icons.Filled.AccountTree))
-                                        }) { ecranCurent = it }
+                                        }) { if (it == "CalendarLucru") calendarDeschis = true else ecranCurent = it }
+                                        if (calendarDeschis) FereastraCalendarLucru(firestore, dateUtilizatorLogat) { calendarDeschis = false }
                                     }
                                     item {
                                         SectiuneMeniu("Stocuri și materiale", buildList {

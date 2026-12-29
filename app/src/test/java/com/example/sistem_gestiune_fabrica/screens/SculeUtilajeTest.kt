@@ -9,7 +9,7 @@ class SculeUtilajeTest {
     )
     private val cnc = UtilajModel(
         id = "cnc", atelier = "Atelier1", fazeAsociate = listOf("Găurire", "Frezare"),
-        durateOperareSecunde = mapOf("Găurire" to 36, "Frezare" to 72)
+        durateOperareSecunde = mapOf("Găurire" to 36.0, "Frezare" to 72.0)
     )
     private val burghiu8 = SculaModel("b8", "Burghiu 8", listOf("picior__gaurire", "picior"), tintaOre = 3f, resetTimestamp = 100)
     private val burghiu10 = SculaModel("b10", "Burghiu 10", listOf("picior__gaurire"), tintaOre = 3f, resetTimestamp = 100)
@@ -35,7 +35,7 @@ class SculeUtilajeTest {
     @Test
     fun fazeleUtilajuluiApartSeparatCuTimpulLor() {
         assertEquals(
-            listOf(LucrareUtilaj("picior", "Picior – Frezare", 72), LucrareUtilaj("picior__gaurire", "Picior – Găurire", 36)),
+            listOf(LucrareUtilaj("picior", "Picior – Frezare", 72.0), LucrareUtilaj("picior__gaurire", "Picior – Găurire", 36.0)),
             lucrariUtilaj(cnc, repere)
         )
     }

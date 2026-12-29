@@ -78,8 +78,11 @@ fun sectiuniGhid(userData: Map<String, Any?>): List<SectiuneGhid> {
             listOf(
                 "Deschideți „Hartă utilaje”. Alegeți produsul și perioada: „Azi”, „Săpt.”, „Lună” sau o zi din calendar.",
                 "„Prod” arată bucățile raportate în perioada aleasă, de la lansarea comenzii, față de țintă.",
-                "„Acoperire” arată orele lucrate față de orele disponibile ale utilajului: o zi, 5 zile sau 21 de zile lucrătoare.",
+                "„Acoperire” arată orele lucrate față de orele disponibile ale utilajului în zilele lucrătoare din perioada aleasă.",
                 "Iconița de informații de pe card deschide descrierea completă a utilajului.",
+                "Măriți sau micșorați harta cu „+” și „−” din colț, cu două degete sau, pe calculator, cu rotița mouse-ului. Apăsați procentul ca să reveniți la mărimea inițială. Trageți de o zonă liberă ca să mutați harta.",
+                "„RAPORT ACOPERIRE” face un PDF pe săptămâna sau luna aleasă, cu orele disponibile, acoperite și neacoperite ale fiecărui utilaj. Pentru perioada în curs se socotește doar până azi.",
+                "„Calendar de activitate”, de pe panoul principal, arată zilele libere și cele cu 1, 2 sau 3 schimburi. O zi nesetată este normală: de luni până vineri fiecare utilaj lucrează cu schimburile lui, iar în weekend este liber. Programul se pune pentru toată fabrica sau doar pentru un sector, de exemplu Montaj liber și Finisaj pe 2 schimburi. Doar administratorul poate modifica zilele.",
                 "„RAPORT MENTENANȚĂ” și „RAPORT SCULE” trimit raportul PDF, iar „VEZI” de lângă fiecare îl deschide direct."
             ),
             "Utilajul lucrează 90 de secunde pe bucată și are un schimb de 8 ore. Azi s-au raportat 240 de bucăți: 240 × 90 secunde = 6 ore, deci acoperirea este 6h / 8h = 75%."
@@ -90,7 +93,7 @@ fun sectiuniGhid(userData: Map<String, Any?>): List<SectiuneGhid> {
                 "Verificați ca butonul de sus să fie pe „Edit”, nu pe „Read-Only”.",
                 "Adăugați ateliere și utilaje cu butoanele „+” de sus, apoi trageți-le la locul lor.",
                 "Creionul de pe card schimbă numele, codul, descrierea, dimensiunea, schimburile, sectorul și poza.",
-                "Apăsați pe card ca să atașați piese sau faze și timpul lor, în secunde pe bucată. Fără timp, orele nu se pot calcula.",
+                "Apăsați pe card ca să atașați piese sau faze și timpul lor, în secunde pe bucată (se pot scrie și zecimale, de exemplu 3,2). Fără timp, orele nu se pot calcula.",
                 "Cu „Conectare”, apăsați utilajul sursă și apoi destinația, ca să trasați fluxul dintre ele."
             ),
             "Pentru CNC-01 scrieți la descriere „Freză 5 axe, masă 3000 × 1500 mm”, puneți 2 schimburi a câte 8 ore și atașați piesa „Picior față” cu 90 de secunde. Capacitatea pe zi devine 16 ore."

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import cont.Drepturi
 import com.example.sistem_gestiune_fabrica.screens.CardMentenantaScadenta
 import com.example.sistem_gestiune_fabrica.screens.CardSculeScadente
+import com.example.sistem_gestiune_fabrica.screens.FereastraCalendarLucru
 import com.example.sistem_gestiune_fabrica.screens.areAvertizariUtilaje
 import com.example.sistem_gestiune_fabrica.screens.sculeScadente
 import com.example.sistem_gestiune_fabrica.screens.UtilajModel
@@ -55,6 +56,7 @@ fun WebPanouPrincipalScreen(
     var toateComenzile by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
     var utilaje by remember { mutableStateOf<List<UtilajModel>>(emptyList()) }
     var eroare by remember { mutableStateOf("") }
+    var calendarDeschis by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         fun asculta(colectie: String, primeste: (List<Map<String, Any?>>) -> Unit) {
@@ -153,6 +155,7 @@ fun WebPanouPrincipalScreen(
                     if (sef || drepturi.are("sarcini_maistri")) add(OptiuneMeniu("SarciniMaistri", "Sarcini maiștri", "Organizarea și urmărirea sarcinilor", Icons.Filled.Checklist))
                     if (drepturi.are("lansare_planuri")) add(OptiuneMeniu("LansarePlan", "Lansare planuri", "Lansarea logistică a planurilor", Icons.Filled.RocketLaunch))
                     add(OptiuneMeniu("HartaUtilajeFlux", "Hartă utilaje", "Utilaje și flux tehnologic", Icons.Filled.Map))
+                    add(OptiuneMeniu("CalendarLucru", "Calendar de activitate", "Zile libere și schimburi, pe fabrică și pe sectoare", Icons.Filled.CalendarMonth))
                     add(OptiuneMeniu("TrasabilitateArbore", "Trasabilitate", "Trasabilitate și arbore produs", Icons.Filled.AccountTree))
                 },
                 "Stocuri și materiale" to buildList {
@@ -180,7 +183,9 @@ fun WebPanouPrincipalScreen(
                     add(OptiuneMeniu("Tutorial", "Instrucțiuni utilizare", "Ghidul aplicației", Icons.AutoMirrored.Filled.MenuBook))
                 }
             ).filter { it.second.isNotEmpty() }
-            PeColoane(sectiuni) { (titlu, optiuni) -> SectiuneMeniu(titlu, optiuni, onNavigheazaLa) }
+            PeColoane(sectiuni) { (titlu, optiuni) -> SectiuneMeniu(titlu, optiuni) { if (it == "CalendarLucru") calendarDeschis = true else onNavigheazaLa(it) } }
+            @Suppress("UNCHECKED_CAST")
+            if (calendarDeschis) FereastraCalendarLucru(firestore, userData.filterValues { it != null } as Map<String, Any>) { calendarDeschis = false }
             Text("Versiune curentă sistem v$VERSIUNE_APLICATIE", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Gray, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }
