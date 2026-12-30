@@ -16,7 +16,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 
 /** Versiunea aplicației Android și a site-ului; se schimbă împreună cu versionCode din app/build.gradle.kts. */
-const val VERSIUNE_APLICATIE = 10
+const val VERSIUNE_APLICATIE = 11
 
 private val VerdeVersiune = Color(0xFF1B5E20)
 

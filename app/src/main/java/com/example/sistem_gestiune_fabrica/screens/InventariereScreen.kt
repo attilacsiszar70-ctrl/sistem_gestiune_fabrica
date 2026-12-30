@@ -83,6 +83,7 @@ fun InventariereScreen(
     var atelierSelectat by remember {
         mutableStateOf<String?>(if (esteSefSauAdmin) null else atelierePermise.firstOrNull())
     }
+    var atelierFormular by remember { mutableStateOf<String?>(null) } // null = toate atelierele, fiecare pe foaia lui
     var modelSelectat by remember { mutableStateOf<String?>(null) }
     var utilizatorFiltruSelectat by remember { mutableStateOf<String?>(null) } // Filtru utilizator pentru Admin
     var filtruTimpFisa by remember { mutableStateOf("TOATE") } // "AZI", "SAPTAMANA", "LUNA", "DATA_EXACTA", "TOATE"
@@ -118,7 +119,8 @@ fun InventariereScreen(
         }
     }
 
-    val stocuriFiltrate = remember(listaComenziActive, listaStocuriFaze, istoricRaportariPersonale, atelierSelectat, modelSelectat, atelierePermise, esteSefSauAdmin) {
+    // Toate stocurile din atelierele permise; filtrele de pe ecran se aplică mai jos
+    val stocuriPermise = remember(listaComenziActive, listaStocuriFaze, istoricRaportariPersonale, atelierePermise, esteSefSauAdmin) {
         val lista = mutableListOf<StocInventariere>()
 
         listaComenziActive.forEach { comanda ->
@@ -126,7 +128,6 @@ fun InventariereScreen(
             if (starePlan == "In Lucru") {
                 val modelNume = comanda["modelNume"]?.toString() ?: "Scaun"
                 val modelId = comanda["modelId"]?.toString() ?: ""
-                if (modelSelectat != null && modelNume != modelSelectat) return@forEach
 
                 val retetaBOM = comanda["retetaBOM"] as? List<Any> ?: emptyList()
 
@@ -136,12 +137,7 @@ fun InventariereScreen(
                     val atelierPiesa = comp["atelierAsociat"]?.toString() ?: "Atelier1"
                     val cantitateNecesaraPerScaun = (comp["cantitateNecesara"] as? Long)?.toInt() ?: 1
 
-                    // Filtrare pe atelierul selectat sau pe atelierele permise operatorului
-                    if (atelierSelectat != null) {
-                        if (atelierPiesa != atelierSelectat) return@forEach
-                    } else if (!esteSefSauAdmin) {
-                        if (!atelierePermise.contains(atelierPiesa)) return@forEach
-                    }
+                    if (!esteSefSauAdmin && !atelierePermise.contains(atelierPiesa)) return@forEach
 
                     val idDocStoc = "${reperId}_$atelierPiesa"
                     val stocCurent = ((listaStocuriFaze.find { it["idDoc"] == idDocStoc }?.get("stocDisponibil") as? Long)?.toInt()
@@ -184,6 +180,25 @@ fun InventariereScreen(
             }
         }
         lista
+    }
+    val stocuriFiltrate = remember(stocuriPermise, atelierSelectat, modelSelectat) {
+        stocuriPermise.filter {
+            (atelierSelectat == null || it.atelier == atelierSelectat) && (modelSelectat == null || it.modelNume == modelSelectat)
+        }
+    }
+
+    fun pdfFormular(doarVizualizare: Boolean) {
+        val formulare = formulareInventariere(stocuriPermise.filter { atelierFormular == null || it.atelier == atelierFormular })
+        if (formulare.isEmpty()) {
+            mesajStatus = "Nu există repere în lucru pentru atelierul ales."
+            return
+        }
+        mesajStatus = try {
+            exportaFormularInventariere(context, formulare, doarVizualizare)
+            "Formularul de inventariere a fost generat!"
+        } catch (e: Exception) {
+            "Eroare la generare PDF: ${e.message}"
+        }
     }
 
     // Funcție de generare și trimitere / vizualizare PDF Fișă de Inventariere
@@ -560,6 +575,37 @@ fun InventariereScreen(
             if (tabSelectat == "FISA_INVENTAR") {
                 // Extragem utilizatorii unici care au trimis propuneri de inventar
                 val totiUtilizatoriiCuPropuneri = propuneriInventariere.mapNotNull { it["propusDe"]?.toString()?.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+
+                item {
+                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFE0F2F1))) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("📝 FORMULAR DE INVENTARIERE", fontWeight = FontWeight.Black, fontSize = 13.sp, color = Color(0xFF00695C))
+                            Text("Foaie de completat la numărare: denumirea reperului, stocul actual, câte 10 căsuțe de paleți în Zona A și Zona B, totalul fiecărei zone și totalul general. Reperele sunt grupate pe scaune, iar fiecare atelier începe pe pagină nouă.", fontSize = 12.sp, lineHeight = 16.sp, color = Color.DarkGray)
+                            val ateliereFormular = if (esteSefSauAdmin) ateliereDisponibile else atelierePermise
+                            ((if (ateliereFormular.size > 1) listOf(null) else emptyList()) + ateliereFormular).chunked(3).forEach { grup ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    grup.forEach { cod ->
+                                        FilterChip(
+                                            selected = atelierFormular == cod || ateliereFormular.size == 1,
+                                            onClick = { atelierFormular = cod },
+                                            label = { Text(cod ?: "TOATE", fontSize = 10.sp) }
+                                        )
+                                    }
+                                }
+                            }
+                            // Fără stocurile citite, formularul ar arăta 0 la toate reperele
+                            val dateCitite = stocuriPermise.isNotEmpty() && listaStocuriFaze.isNotEmpty()
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { pdfFormular(doarVizualizare = true) }, enabled = dateCitite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                    Text("👁️ VEZI PDF", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                                }
+                                Button(onClick = { pdfFormular(doarVizualizare = false) }, enabled = dateCitite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                    Text("📤 TRIMITE PDF", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
 
                 item {
                     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1))) {

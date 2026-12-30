@@ -137,6 +137,7 @@ fun sectiuniGhid(userData: Map<String, Any?>): List<SectiuneGhid> {
                     add("Alegeți „+ Adaugă zonă/palet” ca să adunați la stoc sau „= Stoc total absolut” ca să înlocuiți stocul.")
                     add("Apăsați „Trimite Propunere”. Atenție: stocul se schimbă imediat.")
                 }
+                add("Pentru numărare, în „FIȘĂ INVENTAR / PDF” scoateți „FORMULAR DE INVENTARIERE”: fiecare atelier are foaia lui, cu reperele grupate pe scaune și stocul actual. Reperele folosite la mai multe scaune sunt la sfârșit, la „Repere comune”. Scrieți cu pixul fiecare palet în căsuța lui (câte 10 în Zona A și Zona B), apoi totalul zonei și totalul general.")
                 add("În „FIȘĂ INVENTAR / PDF” alegeți operatorul, sectorul și perioada, apoi „VEZI PDF” sau „TRIMITE PDF”.")
             },
             if (doarCitire) "Vreți fișa Atelierului 1 pe luna aceasta: alegeți sectorul, apoi „LUNĂ” și „VEZI PDF”."
